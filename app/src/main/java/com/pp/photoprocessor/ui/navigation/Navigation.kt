@@ -9,12 +9,14 @@ import com.pp.photoprocessor.ui.home.HomeScreen
 import com.pp.photoprocessor.ui.border.BorderScreen
 import com.pp.photoprocessor.ui.histogram.HistogramScreen
 import com.pp.photoprocessor.ui.colorpicker.ColorPickerScreen
+import com.pp.photoprocessor.ui.imagecolorpicker.ImageColorPickerScreen
 
 sealed class Screen(val route: String) {
     data object Home : Screen("home")
     data object Border : Screen("border")
     data object Histogram : Screen("histogram")
     data object ColorPicker : Screen("color_picker")
+    data object ImageColorPicker : Screen("image_color_picker")
 }
 
 @Composable
@@ -29,7 +31,8 @@ fun PPNavHost(
             HomeScreen(
                 onNavigateToBorder = { navController.navigate(Screen.Border.route) },
                 onNavigateToHistogram = { navController.navigate(Screen.Histogram.route) },
-                onNavigateToColorPicker = { navController.navigate(Screen.ColorPicker.route) }
+                onNavigateToColorPicker = { navController.navigate(Screen.ColorPicker.route) },
+                onNavigateToImageColorPicker = { navController.navigate(Screen.ImageColorPicker.route) }
             )
         }
         composable(Screen.Border.route) {
@@ -44,6 +47,11 @@ fun PPNavHost(
         }
         composable(Screen.ColorPicker.route) {
             ColorPickerScreen(
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+        composable(Screen.ImageColorPicker.route) {
+            ImageColorPickerScreen(
                 onNavigateBack = { navController.popBackStack() }
             )
         }

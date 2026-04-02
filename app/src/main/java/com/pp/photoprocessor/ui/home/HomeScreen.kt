@@ -9,6 +9,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.BorderAll
 import androidx.compose.material.icons.filled.Colorize
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -27,7 +28,8 @@ import com.pp.photoprocessor.ui.theme.TextSecondary
 fun HomeScreen(
     onNavigateToBorder: () -> Unit,
     onNavigateToHistogram: () -> Unit,
-    onNavigateToColorPicker: () -> Unit
+    onNavigateToColorPicker: () -> Unit,
+    onNavigateToImageColorPicker: () -> Unit
 ) {
     Scaffold(
         topBar = {
@@ -88,6 +90,15 @@ fun HomeScreen(
                     title = "色彩采样",
                     description = "屏幕取色工具，支持局部放大镜，实时显示LAB数值",
                     onClick = onNavigateToColorPicker
+                )
+            }
+
+            item {
+                FeatureCard(
+                    icon = Icons.Default.Palette,
+                    title = "图片色彩采样",
+                    description = "对单张图片进行色彩采样，支持局部放大镜，实时显示LAB数值",
+                    onClick = onNavigateToImageColorPicker
                 )
             }
         }
