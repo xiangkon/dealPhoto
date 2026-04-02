@@ -1,0 +1,260 @@
+package com.pp.photoprocessor.util
+
+import android.content.ContentResolver
+import android.content.ContentValues
+import android.content.Context
+import android.graphics.*
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import androidx.core.content.FileProvider
+import com.pp.photoprocessor.domain.model.ExifData
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+import java.io.InputStream
+
+object ImageUtils {
+
+    data class BorderParams(
+        val leftRightTopRatio: Float,  // Ratio for left, right, top borders
+        val bottomRatio: Float,        // Ratio for bottom border
+        val logoScale: Float,           // Logo scale relative to image shortest edge
+        val logoPosition: LogoPosition, // Logo position on bottom border
+        val showExif: Boolean,
+        val showLogo: Boolean,          // Whether to show logo
+        val exifData: ExifData,
+        val fontSize: Float,
+        val exifPosition: ExifPosition
+    )
+
+    enum class LogoPosition { LEFT, CENTER, RIGHT }
+    enum class ExifPosition { LEFT, CENTER, RIGHT }
+
+    suspend fun loadBitmap(context: Context, uri: Uri): Bitmap? = withContext(Dispatchers.IO) {
+        try {
+            context.contentResolver.openInputStream(uri)?.use { inputStream ->
+                BitmapFactory.decodeStream(inputStream)
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    suspend fun loadBitmapWithExif(context: Context, uri: Uri): Pair<Bitmap?, ExifData> = withContext(Dispatchers.IO) {
+        var bitmap: Bitmap? = null
+        var exifData = ExifData()
+        try {
+            // Open stream twice - once for bitmap, once for EXIF
+            // Because BitmapFactory consumes the stream
+            context.contentResolver.openInputStream(uri)?.use { inputStream ->
+                bitmap = BitmapFactory.decodeStream(inputStream)
+            }
+            context.contentResolver.openInputStream(uri)?.use { inputStream ->
+                exifData = ExifUtils.readExif(inputStream)
+            }
+        } catch (e: Exception) {
+            // Ignore
+        }
+        Pair(bitmap, exifData)
+    }
+
+    fun applyBorder(
+        original: Bitmap,
+        logo: Bitmap?,
+        params: BorderParams
+    ): Bitmap {
+        val shortestEdge = minOf(original.width, original.height)
+
+        val leftRightTop = (shortestEdge * params.leftRightTopRatio).toInt()
+        val bottom = (shortestEdge * params.bottomRatio).toInt()
+        val logoSize = (shortestEdge * params.logoScale).toInt()
+
+        val newWidth = original.width + leftRightTop * 2
+        val newHeight = original.height + leftRightTop + bottom
+
+        val result = Bitmap.createBitmap(newWidth, newHeight, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(result)
+
+        // Fill with white background
+        canvas.drawColor(Color.WHITE)
+
+        // Draw original image (with top border space)
+        canvas.drawBitmap(original, leftRightTop.toFloat(), leftRightTop.toFloat(), null)
+
+        // Draw logo if available - positioned in the bottom border area
+        logo?.let { logoBitmap ->
+            if (params.showLogo && logoSize > 0) {
+                // Maintain aspect ratio: scale based on shortest edge
+                val logoAspect = logoBitmap.width.toFloat() / logoBitmap.height.toFloat()
+                val (scaledW, scaledH) = if (logoAspect > 1) {
+                    // Landscape: width is longer
+                    logoSize to (logoSize / logoAspect).toInt()
+                } else {
+                    // Portrait or square: height is longer or equal
+                    (logoSize * logoAspect).toInt() to logoSize
+                }
+                val scaledLogo = Bitmap.createScaledBitmap(logoBitmap, scaledW, scaledH, true)
+
+                // Logo Y position: center of bottom border area
+                val logoY = original.height + leftRightTop + bottom / 2f - scaledH / 2f
+
+                val logoX = when (params.logoPosition) {
+                    LogoPosition.LEFT -> leftRightTop.toFloat()
+                    LogoPosition.CENTER -> leftRightTop + (original.width - scaledW) / 2f
+                    LogoPosition.RIGHT -> leftRightTop + original.width - scaledW.toFloat()
+                }
+
+                canvas.drawBitmap(scaledLogo, logoX, logoY, null)
+            }
+        }
+
+        // Draw EXIF text if enabled - positioned in bottom border area
+        if (params.showExif && params.exifData.isNotEmpty()) {
+            val text = buildExifString(params.exifData)
+            val paint = Paint().apply {
+                color = Color.BLACK
+                textSize = params.fontSize * 3
+                typeface = Typeface.MONOSPACE
+                isAntiAlias = true
+            }
+
+            val textBounds = Rect()
+            paint.getTextBounds(text, 0, text.length, textBounds)
+
+            // Position X - same horizontal alignment as logo
+            val textX = when (params.exifPosition) {
+                ExifPosition.LEFT -> leftRightTop.toFloat()
+                ExifPosition.CENTER -> leftRightTop + (original.width - textBounds.width()) / 2f
+                ExifPosition.RIGHT -> leftRightTop + original.width - textBounds.width().toFloat()
+            }
+
+            // Position Y - vertically centered in bottom border (same as logo vertical center)
+            val bottomBorderCenterY = original.height + leftRightTop + bottom / 2f
+            // Adjust for text baseline - text center should align with bottom border center
+            val textY = bottomBorderCenterY + (textBounds.height()) / 2f - paint.descent()
+
+            canvas.drawText(text, textX, textY, paint)
+        }
+
+        return result
+    }
+
+    private fun buildExifString(exif: ExifData): String {
+        val parts = mutableListOf<String>()
+        if (exif.focalLength.isNotEmpty()) parts.add("${exif.focalLength}mm")
+        if (exif.shutterSpeed.isNotEmpty()) parts.add("${exif.shutterSpeed}s")
+        if (exif.aperture.isNotEmpty()) parts.add("f${exif.aperture}")
+        if (exif.iso.isNotEmpty()) parts.add("iso${exif.iso}")
+        return parts.joinToString("  ")
+    }
+
+    private fun ExifData.isNotEmpty(): Boolean {
+        return focalLength.isNotEmpty() || shutterSpeed.isNotEmpty() ||
+                aperture.isNotEmpty() || iso.isNotEmpty()
+    }
+
+    suspend fun saveImage(
+        context: Context,
+        bitmap: Bitmap,
+        originalUri: Uri,
+        overwrite: Boolean
+    ): Uri? = withContext(Dispatchers.IO) {
+        try {
+            if (overwrite) {
+                // Get the original file path and overwrite
+                context.contentResolver.openOutputStream(originalUri, "wt")?.use { outputStream ->
+                    bitmap.compress(Bitmap.CompressFormat.JPEG, 100, outputStream)
+                }
+                originalUri
+            } else {
+                // Save as new file with _PP suffix
+                val fileName = getFileName(context, originalUri)
+                val newFileName = fileName.replaceBeforeLast(".", "${fileName.substringBeforeLast(".")}_PP")
+                    .replaceBeforeLast("/", "") + fileName.substringAfterLast("/")
+
+                val displayName = newFileName.substringBeforeLast(".") + ".jpg"
+
+                val contentValues = ContentValues().apply {
+                    put(MediaStore.Images.Media.DISPLAY_NAME, displayName)
+                    put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                    put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES)
+                }
+
+                val newUri = context.contentResolver.insert(
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                    contentValues
+                )
+
+                newUri?.let { uri ->
+                    context.contentResolver.openOutputStream(uri)?.use { outputStream ->
+                        bitmap.compress(Bitmap.CompressFormat.JPEG, 100, outputStream)
+                    }
+                }
+                newUri
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun getFileName(context: Context, uri: Uri): String {
+        var name = "image.jpg"
+        context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+            val nameIndex = cursor.getColumnIndex(MediaStore.Images.Media.DISPLAY_NAME)
+            if (nameIndex >= 0 && cursor.moveToFirst()) {
+                name = cursor.getString(nameIndex) ?: name
+            }
+        }
+        return name
+    }
+
+    fun calculateHistogram(bitmap: Bitmap): HistogramData {
+        val r = IntArray(256)
+        val g = IntArray(256)
+        val b = IntArray(256)
+        val l = IntArray(256) // luminance
+
+        val pixels = IntArray(bitmap.width * bitmap.height)
+        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+
+        for (pixel in pixels) {
+            val red = Color.red(pixel)
+            val green = Color.green(pixel)
+            val blue = Color.blue(pixel)
+            r[red]++
+            g[green]++
+            b[blue]++
+            // Luminance using ITU-R BT.601 formula
+            val lum = (0.299 * red + 0.587 * green + 0.114 * blue).toInt().coerceIn(0, 255)
+            l[lum]++
+        }
+
+        return HistogramData(r, g, b, l)
+    }
+
+    data class HistogramData(
+        val red: IntArray,
+        val green: IntArray,
+        val blue: IntArray,
+        val luminance: IntArray
+    ) {
+        override fun equals(other: Any?): Boolean {
+            if (this === other) return true
+            if (javaClass != other?.javaClass) return false
+            other as HistogramData
+            return red.contentEquals(other.red) && green.contentEquals(other.green) &&
+                   blue.contentEquals(other.blue) && luminance.contentEquals(other.luminance)
+        }
+
+        override fun hashCode(): Int {
+            var result = red.contentHashCode()
+            result = 31 * result + green.contentHashCode()
+            result = 31 * result + blue.contentHashCode()
+            result = 31 * result + luminance.contentHashCode()
+            return result
+        }
+    }
+}
