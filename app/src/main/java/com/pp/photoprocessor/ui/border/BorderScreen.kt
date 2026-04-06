@@ -127,12 +127,12 @@ fun BorderScreen(
                 title = { Text("添加边框") },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = TextPrimary)
                     }
                 },
                 actions = {
                     IconButton(onClick = { showSaveDialog = true }) {
-                        Icon(Icons.Default.Save, contentDescription = "保存")
+                        Icon(Icons.Default.Save, contentDescription = "保存", tint = TextPrimary)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -338,13 +338,13 @@ fun BorderScreen(
                                     IconButton(
                                         onClick = { logoPicker.launch(arrayOf("image/png", "image/*")) }
                                     ) {
-                                        Icon(Icons.Default.Add, contentDescription = "添加Logo")
+                                        Icon(Icons.Default.Add, contentDescription = "添加Logo", tint = TextPrimary)
                                     }
                                     selectedLogo?.let {
                                         IconButton(
                                             onClick = { viewModel.removeLogo(it.id) }
                                         ) {
-                                            Icon(Icons.Default.Delete, contentDescription = "删除Logo")
+                                            Icon(Icons.Default.Delete, contentDescription = "删除Logo", tint = TextPrimary)
                                         }
                                     }
                                 }
@@ -454,7 +454,7 @@ fun BorderScreen(
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     IconButton(onClick = { showExifDialog = true }) {
-                                        Icon(Icons.Default.Edit, contentDescription = "编辑")
+                                        Icon(Icons.Default.Edit, contentDescription = "编辑", tint = TextPrimary)
                                     }
                                 }
                             }

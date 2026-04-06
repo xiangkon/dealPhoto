@@ -213,12 +213,12 @@ fun ImageColorPickerScreen(
                             markerSize = COLOR_WHEEL_MARKER_SIZE.dp
                         )
 
-                        // Center: Histogram (16:9)
+                        // Center: Histogram (height matches magnifier)
                         histogramData?.let { data ->
                             Box(
                                 modifier = Modifier
-                                    .width(180.dp)
-                                    .aspectRatio(16f / 9f)
+                                    .width(150.dp)
+                                    .height(MAGNIFIER_SIZE.dp)
                                     .clip(RoundedCornerShape(4.dp))
                                     .border(1.dp, Color.White, RoundedCornerShape(4.dp))
                                     .background(Color.Black)
