@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -394,6 +395,7 @@ fun BorderScreen(
                                     },
                                     modifier = Modifier.width(70.dp),
                                     singleLine = true,
+                                    textStyle = TextStyle(color = TextPrimary),
                                     suffix = { Text("%") }
                                 )
                             }
@@ -499,6 +501,7 @@ fun BorderScreen(
                                         },
                                         modifier = Modifier.width(70.dp),
                                         singleLine = true,
+                                        textStyle = TextStyle(color = TextPrimary),
                                         suffix = { Text("px") }
                                     )
                                 }
@@ -641,7 +644,8 @@ fun BorderScreen(
                     value = logoName,
                     onValueChange = { logoName = it },
                     label = { Text("名称（仅库内使用）") },
-                    singleLine = true
+                    singleLine = true,
+                    textStyle = TextStyle(color = TextPrimary)
                 )
             },
             confirmButton = {
@@ -687,7 +691,8 @@ fun BorderScreen(
                         onValueChange = { focalLength = it },
                         label = { Text("焦距") },
                         modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
+                        singleLine = true,
+                        textStyle = TextStyle(color = TextPrimary)
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     OutlinedTextField(
@@ -695,7 +700,8 @@ fun BorderScreen(
                         onValueChange = { shutterSpeed = it },
                         label = { Text("快门速度") },
                         modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
+                        singleLine = true,
+                        textStyle = TextStyle(color = TextPrimary)
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     OutlinedTextField(
@@ -703,7 +709,8 @@ fun BorderScreen(
                         onValueChange = { aperture = it },
                         label = { Text("光圈") },
                         modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
+                        singleLine = true,
+                        textStyle = TextStyle(color = TextPrimary)
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     OutlinedTextField(
@@ -711,7 +718,8 @@ fun BorderScreen(
                         onValueChange = { iso = it },
                         label = { Text("ISO") },
                         modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
+                        singleLine = true,
+                        textStyle = TextStyle(color = TextPrimary)
                     )
                 }
             },
