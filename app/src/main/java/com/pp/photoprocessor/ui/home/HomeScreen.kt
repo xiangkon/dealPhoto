@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import com.pp.photoprocessor.ui.theme.Background
 import com.pp.photoprocessor.ui.theme.Surface
 import com.pp.photoprocessor.ui.theme.SurfaceVariant
+import com.pp.photoprocessor.ui.theme.TextPrimary
 import com.pp.photoprocessor.ui.theme.TextSecondary
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -149,7 +150,8 @@ fun FeatureCard(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextPrimary
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(

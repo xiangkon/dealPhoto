@@ -1,25 +1,23 @@
 package com.pp.photoprocessor.ui.imagecolorpicker
 
 import android.Manifest
+import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -27,22 +25,30 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pp.photoprocessor.ui.theme.*
+import com.pp.photoprocessor.ui.colorpicker.ColorWheel
+import com.pp.photoprocessor.util.ColorUtils
+import com.pp.photoprocessor.util.ImageUtils
 import kotlin.math.roundToInt
+
+// Fixed values
+private const val MAGNIFIER_SIZE = 100
+private const val ZOOM_FACTOR = 1.5f
+private const val COLOR_WHEEL_SIZE = 100f
+private const val COLOR_WHEEL_MARKER_SIZE = 8f
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -56,21 +62,13 @@ fun ImageColorPickerScreen(
     val bitmap by viewModel.bitmap.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
     val currentLabColor by viewModel.currentLabColor.collectAsState()
-    val isTouching by viewModel.isTouching.collectAsState()
+    val sampledPixelColor by viewModel.sampledPixelColor.collectAsState()
     val touchX by viewModel.touchX.collectAsState()
     val touchY by viewModel.touchY.collectAsState()
-    val magnifierOffsetX by viewModel.magnifierOffsetX.collectAsState()
-    val magnifierOffsetY by viewModel.magnifierOffsetY.collectAsState()
-    val magnifierSize by viewModel.magnifierSize.collectAsState()
-    val zoomFactor by viewModel.zoomFactor.collectAsState()
+    val histogramData by viewModel.histogramData.collectAsState()
 
     var imageContainerSize by remember { mutableStateOf(IntSize.Zero) }
-    var imageDisplaySize by remember { mutableStateOf(IntSize.Zero) }
-    var imageOffset by remember { mutableStateOf(Offset.Zero) }
-    var displayScale by remember { mutableStateOf(1f) }
-
     var magnifierBitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var showControls by remember { mutableStateOf(false) }
 
     // Image picker
     val imagePicker = rememberLauncherForActivityResult(
@@ -162,75 +160,145 @@ fun ImageColorPickerScreen(
         }
     } else {
         // Main sampling UI
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black)
         ) {
             // Top info bar
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
                     .background(Color.Black.copy(alpha = 0.7f))
                     .padding(16.dp)
-                    .align(Alignment.TopCenter)
             ) {
+                // LAB values
                 Text(
                     text = currentLabColor?.let {
-                        String.format("L: %.1f  a: %.1f  b: %.1f", it.l, it.a, it.b)
-                    } ?: "L: ---  a: ---  b: ---",
+                        String.format("L: %.1f  A: %.1f  B: %.1f", it.l, it.a, it.b)
+                    } ?: "L: ---  A: ---  B: ---",
                     style = MaterialTheme.typography.bodyLarge,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,
                     color = Color.White
                 )
+                sampledPixelColor?.let { rgbInt ->
+                    val r = (rgbInt shr 16) and 0xFF
+                    val g = (rgbInt shr 8) and 0xFF
+                    val b = rgbInt and 0xFF
+                    Text(
+                        text = "RGB: $r, $g, $b",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = Color.White.copy(alpha = 0.8f)
+                    )
+                }
+
+                // Color wheel, Histogram and Magnifier row
+                if (sampledPixelColor != null && bitmap != null) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        // Left: Color wheel
+                        val r = (sampledPixelColor!! shr 16) and 0xFF
+                        val g = (sampledPixelColor!! shr 8) and 0xFF
+                        val b = sampledPixelColor!! and 0xFF
+                        ColorWheel(
+                            rgbColor = ColorUtils.RGBColor(r, g, b),
+                            size = COLOR_WHEEL_SIZE.dp,
+                            markerSize = COLOR_WHEEL_MARKER_SIZE.dp
+                        )
+
+                        // Center: Histogram (16:9)
+                        histogramData?.let { data ->
+                            Box(
+                                modifier = Modifier
+                                    .width(180.dp)
+                                    .aspectRatio(16f / 9f)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .border(1.dp, Color.White, RoundedCornerShape(4.dp))
+                                    .background(Color.Black)
+                            ) {
+                                LuminanceHistogram(
+                                    histogramData = data,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                        }
+
+                        // Right: Magnifier
+                        Box(
+                            modifier = Modifier
+                                .size(MAGNIFIER_SIZE.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .border(2.dp, Color.White, RoundedCornerShape(4.dp))
+                        ) {
+                            Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+                                magnifierBitmap?.let { mbmp ->
+                                    Image(
+                                        bitmap = mbmp.asImageBitmap(),
+                                        contentDescription = "放大镜",
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentScale = ContentScale.Crop
+                                    )
+                                }
+                            }
+                            // Crosshair
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(2.dp)
+                                        .height(MAGNIFIER_SIZE.dp)
+                                        .background(Color.White.copy(alpha = 0.9f))
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .width(MAGNIFIER_SIZE.dp)
+                                        .height(2.dp)
+                                        .background(Color.White.copy(alpha = 0.9f))
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Generate magnifier bitmap when sampling
+            LaunchedEffect(touchX, touchY, sampledPixelColor) {
+                if (sampledPixelColor != null && bitmap != null) {
+                    magnifierBitmap = viewModel.getMagnifierBitmap(
+                        touchX, touchY, MAGNIFIER_SIZE, ZOOM_FACTOR.toInt()
+                    )
+                }
             }
 
             // Image display area with touch handling
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(top = 80.dp, bottom = if (showControls) 280.dp else 80.dp)
+                    .fillMaxWidth()
+                    .weight(1f)
                     .onGloballyPositioned { coordinates ->
                         imageContainerSize = coordinates.size
                     }
                     .pointerInput(bitmap) {
                         detectDragGestures(
                             onDragStart = { offset ->
-                                viewModel.setTouching(true)
                                 viewModel.updateTouchPosition(offset.x, offset.y)
                                 viewModel.sampleColorAtPoint(offset.x, offset.y)
-
-                                // Update image display info for coordinate mapping
-                                if (bitmap != null) {
-                                    val imgW = bitmap!!.width.toFloat()
-                                    val imgH = bitmap!!.height.toFloat()
-                                    val boxW = imageContainerSize.width.toFloat()
-                                    val boxH = imageContainerSize.height.toFloat()
-
-                                    // FitCenter calculation
-                                    val scale = minOf(boxW / imgW, boxH / imgH)
-                                    displayScale = scale
-
-                                    val scaledW = imgW * scale
-                                    val scaledH = imgH * scale
-                                    val offsetX = (boxW - scaledW) / 2
-                                    val offsetY = (boxH - scaledH) / 2
-                                    imageOffset = Offset(offsetX, offsetY)
-                                    imageDisplaySize = IntSize(scaledW.toInt(), scaledH.toInt())
-
-                                    viewModel.setImageDisplayInfo(offsetX, offsetY, scale)
-                                }
                             },
                             onDrag = { change, _ ->
                                 change.consume()
                                 viewModel.updateTouchPosition(change.position.x, change.position.y)
                                 viewModel.sampleColorAtPoint(change.position.x, change.position.y)
                             },
-                            onDragEnd = {
-                                viewModel.setTouching(false)
-                            }
+                            onDragEnd = { }
                         )
                     },
                 contentAlignment = Alignment.Center
@@ -243,183 +311,49 @@ fun ImageColorPickerScreen(
                         contentScale = ContentScale.Fit
                     )
                 }
-
-                // Magnifier
-                if (isTouching && bitmap != null) {
-                    val sizePx = magnifierSize.toInt()
-                    val zoomPx = zoomFactor.toInt()
-
-                    // Magnifier position: directly above touch point, with user-adjustable offset
-                    // Horizontal center aligned with touch point
-                    val magnifierX = touchX - sizePx / 2 + magnifierOffsetX
-                    // Vertical above touch point by magnifier height + offset
-                    val magnifierY = touchY - sizePx - magnifierOffsetY
-
-                    // Generate magnified bitmap
-                    LaunchedEffect(touchX, touchY, zoomFactor, magnifierSize) {
-                        magnifierBitmap = viewModel.getMagnifierBitmap(
-                            touchX, touchY, sizePx, zoomPx
-                        )
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .offset { IntOffset(magnifierX.roundToInt(), magnifierY.roundToInt()) }
-                            .size(magnifierSize.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .border(2.dp, Color.White, RoundedCornerShape(4.dp))
-                    ) {
-                        Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-                            magnifierBitmap?.let { mbmp ->
-                                Image(
-                                    bitmap = mbmp.asImageBitmap(),
-                                    contentDescription = "放大镜",
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentScale = ContentScale.Crop
-                                )
-                            }
-                        }
-
-                        // Crosshair - pure white, always visible
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .width(2.dp)
-                                    .height(sizePx.dp)
-                                    .background(Color.White.copy(alpha = 0.9f))
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .width(sizePx.dp)
-                                    .height(2.dp)
-                                    .background(Color.White.copy(alpha = 0.9f))
-                            )
-                        }
-                    }
-                }
             }
 
             // Bottom action bar
-            Box(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
                     .background(Color.Black.copy(alpha = 0.7f))
-                    .padding(16.dp)
-                    .align(Alignment.BottomCenter)
+                    .padding(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                Column {
-                    // Control toggle button
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                viewModel.clearImage()
-                                val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                    Manifest.permission.READ_MEDIA_IMAGES
-                                } else {
-                                    Manifest.permission.READ_EXTERNAL_STORAGE
-                                }
-                                if (ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED) {
-                                    imagePicker.launch(arrayOf("image/*"))
-                                } else {
-                                    permissionLauncher.launch(permission)
-                                }
-                            },
-                            modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
-                        ) {
-                            Text("重新选择图片")
+                OutlinedButton(
+                    onClick = {
+                        viewModel.clearImage()
+                        val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            Manifest.permission.READ_MEDIA_IMAGES
+                        } else {
+                            Manifest.permission.READ_EXTERNAL_STORAGE
                         }
-                        OutlinedButton(
-                            onClick = { showControls = !showControls },
-                            modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
-                        ) {
-                            Icon(
-                                if (showControls) Icons.Default.ExpandMore else Icons.Default.ExpandLess,
-                                contentDescription = null
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(if (showControls) "隐藏设置" else "显示设置")
+                        if (ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED) {
+                            imagePicker.launch(arrayOf("image/*"))
+                        } else {
+                            permissionLauncher.launch(permission)
                         }
-                        Button(
-                            onClick = onNavigateBack,
-                            modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.buttonColors(containerColor = Primary)
-                        ) {
-                            Text("返回首页")
-                        }
-                    }
-
-                    // Control sliders
-                    if (showControls) {
-                        Spacer(modifier = Modifier.height(16.dp))
-
-                        // Magnifier horizontal offset
-                        Text(
-                            "左右偏移: ${magnifierOffsetX.toInt()} px",
-                            color = Color.White,
-                            fontSize = 12.sp
-                        )
-                        Slider(
-                            value = magnifierOffsetX,
-                            onValueChange = { viewModel.updateMagnifierOffsetX(it) },
-                            valueRange = -2000f..2000f,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        // Magnifier vertical offset
-                        Text(
-                            "上下偏移: ${magnifierOffsetY.toInt()} px",
-                            color = Color.White,
-                            fontSize = 12.sp
-                        )
-                        Slider(
-                            value = magnifierOffsetY,
-                            onValueChange = { viewModel.updateMagnifierOffsetY(it) },
-                            valueRange = -2000f..2000f,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        // Magnifier size
-                        Text(
-                            "采样范围: ${magnifierSize.toInt()} px",
-                            color = Color.White,
-                            fontSize = 12.sp
-                        )
-                        Slider(
-                            value = magnifierSize,
-                            onValueChange = { viewModel.updateMagnifierSize(it) },
-                            valueRange = 80f..250f,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        // Zoom factor
-                        Text(
-                            "放大倍数: ${zoomFactor.toInt()}x",
-                            color = Color.White,
-                            fontSize = 12.sp
-                        )
-                        Slider(
-                            value = zoomFactor,
-                            onValueChange = { viewModel.updateZoomFactor(it) },
-                            valueRange = 2f..15f,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
+                    },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
+                ) {
+                    Text("重新选择")
+                }
+                Button(
+                    onClick = onNavigateBack,
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(containerColor = Primary)
+                ) {
+                    Text("返回首页")
                 }
             }
         }
     }
 }
 
-private fun getFileName(context: android.content.Context, uri: Uri): String {
+private fun getFileName(context: Context, uri: Uri): String {
     var name = "image"
     context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
         val nameIndex = cursor.getColumnIndex(android.provider.MediaStore.Images.Media.DISPLAY_NAME)
@@ -428,4 +362,57 @@ private fun getFileName(context: android.content.Context, uri: Uri): String {
         }
     }
     return name
+}
+
+@Composable
+fun LuminanceHistogram(
+    histogramData: ImageUtils.HistogramData,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val width = size.width
+        val height = size.height
+        val padding = 4f
+
+        val maxValue = histogramData.luminance.maxOrNull()?.toInt() ?: 1
+        val drawWidth = width - 2 * padding
+        val drawHeight = height - 2 * padding
+
+        // Draw white luminance curve
+        val path = Path()
+        val stepX = drawWidth / 255f
+
+        path.moveTo(padding, height - padding)
+        for (i in 0..255) {
+            val x = padding + i * stepX
+            val normalizedValue = histogramData.luminance[i].toFloat() / maxValue
+            val y = height - padding - normalizedValue * drawHeight
+            path.lineTo(x, y)
+        }
+        path.lineTo(width - padding, height - padding)
+        path.close()
+
+        drawPath(
+            path = path,
+            color = Color.White.copy(alpha = 0.6f)
+        )
+
+        // Draw stroke on top
+        val strokePath = Path()
+        for (i in 0..255) {
+            val x = padding + i * stepX
+            val normalizedValue = histogramData.luminance[i].toFloat() / maxValue
+            val y = height - padding - normalizedValue * drawHeight
+            if (i == 0) {
+                strokePath.moveTo(x, y)
+            } else {
+                strokePath.lineTo(x, y)
+            }
+        }
+        drawPath(
+            path = strokePath,
+            color = Color.White,
+            style = Stroke(width = 1.5f)
+        )
+    }
 }

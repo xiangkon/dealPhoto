@@ -49,8 +49,9 @@ class FloatingWindowService : Service() {
     private var currentY = 0f
     private var isCapturing = false
 
-    private var onColorChanged: ((ColorUtils.LABColor) -> Unit)? = null
+    private var onColorChanged: ((ColorUtils.ScreenColor) -> Unit)? = null
     private var currentLabColor = ColorUtils.LABColor(0.0, 0.0, 0.0)
+    private var currentRgbColor = ColorUtils.RGBColor(0, 0, 0)
 
     private val binder = LocalBinder()
 
@@ -153,7 +154,8 @@ class FloatingWindowService : Service() {
                         val b = buffer.get(offset + 2).toInt() and 0xFF
 
                         currentLabColor = ColorUtils.rgbToLab(r, g, b)
-                        onColorChanged?.invoke(currentLabColor)
+                        currentRgbColor = ColorUtils.RGBColor(r, g, b)
+                        onColorChanged?.invoke(ColorUtils.ScreenColor(currentLabColor, currentRgbColor))
 
                         updateInfoView()
                         updateMagnifierView(buffer, rowStride, pixelStride, it.width, it.height)
@@ -384,7 +386,7 @@ class FloatingWindowService : Service() {
         }
     }
 
-    fun setOnColorChangedListener(listener: (ColorUtils.LABColor) -> Unit) {
+    fun setOnColorChangedListener(listener: (ColorUtils.ScreenColor) -> Unit) {
         onColorChanged = listener
     }
 

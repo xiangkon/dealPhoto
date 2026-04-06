@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -24,6 +25,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -61,9 +63,11 @@ fun BorderScreen(
     val exifData by viewModel.exifData.collectAsState()
     val fontSize by viewModel.fontSize.collectAsState()
     val exifPosition by viewModel.exifPosition.collectAsState()
+    val borderColor by viewModel.borderColor.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
     val saveSuccess by viewModel.saveSuccess.collectAsState()
     val errorMessage by viewModel.errorMessage.collectAsState()
+    val saveQuality by viewModel.saveQuality.collectAsState()
 
     // Dialog states
     var showOverwriteDialog by remember { mutableStateOf(false) }
@@ -71,6 +75,7 @@ fun BorderScreen(
     var showLogoDialog by remember { mutableStateOf(false) }
     var showExifDialog by remember { mutableStateOf(false) }
     var pendingLogoUri by remember { mutableStateOf<Uri?>(null) }
+    var tempSaveQuality by remember { mutableStateOf(95) }
 
     // Image picker
     val imagePicker = rememberLauncherForActivityResult(
@@ -277,6 +282,35 @@ fun BorderScreen(
                                 valueRange = 0.01f..0.3f,
                                 colors = SliderDefaults.colors(thumbColor = Primary, activeTrackColor = Primary)
                             )
+
+                            Spacer(modifier = Modifier.height(16.dp))
+
+                            Text(
+                                "边框颜色",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                BorderColorButton(
+                                    color = android.graphics.Color.WHITE,
+                                    isSelected = borderColor == android.graphics.Color.WHITE,
+                                    onClick = { viewModel.updateBorderColor(android.graphics.Color.WHITE) }
+                                )
+                                BorderColorButton(
+                                    color = android.graphics.Color.BLACK,
+                                    isSelected = borderColor == android.graphics.Color.BLACK,
+                                    onClick = { viewModel.updateBorderColor(android.graphics.Color.BLACK) }
+                                )
+                                BorderColorButton(
+                                    color = android.graphics.Color.TRANSPARENT,
+                                    isSelected = borderColor == android.graphics.Color.TRANSPARENT,
+                                    onClick = { viewModel.updateBorderColor(android.graphics.Color.TRANSPARENT) }
+                                )
+                            }
                         }
                     }
 
@@ -333,16 +367,36 @@ fun BorderScreen(
                             }
 
                             Text(
-                                "Logo大小 (${String.format("%.0f", logoScale * 100)}%)",
+                                "Logo大小",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextSecondary
                             )
-                            Slider(
-                                value = logoScale,
-                                onValueChange = { viewModel.updateLogoScale(it) },
-                                valueRange = 0.01f..0.3f,
-                                colors = SliderDefaults.colors(thumbColor = Primary, activeTrackColor = Primary)
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Slider(
+                                    value = logoScale,
+                                    onValueChange = { viewModel.updateLogoScale(it) },
+                                    valueRange = 0.01f..0.3f,
+                                    modifier = Modifier.weight(1f),
+                                    colors = SliderDefaults.colors(thumbColor = Primary, activeTrackColor = Primary)
+                                )
+                                OutlinedTextField(
+                                    value = (logoScale * 100).toInt().toString(),
+                                    onValueChange = { newValue ->
+                                        newValue.toIntOrNull()?.let { v ->
+                                            if (v in 1..30) {
+                                                viewModel.updateLogoScale(v / 100f)
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.width(70.dp),
+                                    singleLine = true,
+                                    suffix = { Text("%") }
+                                )
+                            }
 
                             Spacer(modifier = Modifier.height(8.dp))
 
@@ -418,16 +472,36 @@ fun BorderScreen(
                                 Spacer(modifier = Modifier.height(12.dp))
 
                                 Text(
-                                    "字号 (${fontSize.toInt()})",
+                                    "字号",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = TextSecondary
                                 )
-                                Slider(
-                                    value = fontSize,
-                                    onValueChange = { viewModel.updateFontSize(it) },
-                                    valueRange = 8f..48f,
-                                    colors = SliderDefaults.colors(thumbColor = Primary, activeTrackColor = Primary)
-                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Slider(
+                                        value = fontSize,
+                                        onValueChange = { viewModel.updateFontSize(it) },
+                                        valueRange = 8f..100f,
+                                        modifier = Modifier.weight(1f),
+                                        colors = SliderDefaults.colors(thumbColor = Primary, activeTrackColor = Primary)
+                                    )
+                                    OutlinedTextField(
+                                        value = fontSize.toInt().toString(),
+                                        onValueChange = { newValue ->
+                                            newValue.toIntOrNull()?.let { v ->
+                                                if (v in 8..100) {
+                                                    viewModel.updateFontSize(v.toFloat())
+                                                }
+                                            }
+                                        },
+                                        modifier = Modifier.width(70.dp),
+                                        singleLine = true,
+                                        suffix = { Text("px") }
+                                    )
+                                }
 
                                 Spacer(modifier = Modifier.height(8.dp))
 
@@ -496,9 +570,25 @@ fun BorderScreen(
         AlertDialog(
             onDismissRequest = { showSaveDialog = false },
             title = { Text("保存图片") },
-            text = { Text("选择保存方式") },
+            text = {
+                Column {
+                    Text("选择保存方式")
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text(
+                        "导出质量: $tempSaveQuality%",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Slider(
+                        value = tempSaveQuality.toFloat(),
+                        onValueChange = { tempSaveQuality = it.toInt() },
+                        valueRange = 50f..100f,
+                        colors = SliderDefaults.colors(thumbColor = Primary, activeTrackColor = Primary)
+                    )
+                }
+            },
             confirmButton = {
                 TextButton(onClick = {
+                    viewModel.updateSaveQuality(tempSaveQuality)
                     viewModel.saveImage(overwrite = false)
                     showSaveDialog = false
                 }) {
@@ -507,6 +597,7 @@ fun BorderScreen(
             },
             dismissButton = {
                 TextButton(onClick = {
+                    viewModel.updateSaveQuality(tempSaveQuality)
                     showOverwriteDialog = true
                 }) {
                     Text("覆盖原图")
@@ -696,6 +787,43 @@ fun LogoChip(
             style = MaterialTheme.typography.bodySmall,
             color = if (isSelected) OnPrimary else TextPrimary
         )
+    }
+}
+
+@Composable
+fun BorderColorButton(
+    color: Int,
+    isSelected: Boolean,
+    onClick: () -> Unit
+) {
+    val borderModifier = if (color == android.graphics.Color.TRANSPARENT) {
+        Modifier.border(2.dp, TextSecondary, CircleShape)
+    } else {
+        Modifier
+    }
+
+    Box(
+        modifier = Modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .background(Color(color))
+            .then(borderModifier)
+            .border(
+                width = if (isSelected) 3.dp else 1.dp,
+                color = if (isSelected) Primary else TextSecondary,
+                shape = CircleShape
+            )
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        if (color == android.graphics.Color.TRANSPARENT) {
+            // Draw a diagonal line for transparent indicator
+            Box(
+                modifier = Modifier
+                    .size(20.dp)
+                    .background(Color.White, CircleShape)
+            )
+        }
     }
 }
 

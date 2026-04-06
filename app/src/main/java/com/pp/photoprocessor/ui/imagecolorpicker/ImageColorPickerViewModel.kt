@@ -54,38 +54,8 @@ class ImageColorPickerViewModel(application: Application) : AndroidViewModel(app
     private val _imageDisplayScale = MutableStateFlow(1f)
     val imageDisplayScale: StateFlow<Float> = _imageDisplayScale.asStateFlow()
 
-    // Magnifier parameters (persisted)
-    private val _magnifierOffsetX = MutableStateFlow(prefs.getFloat("magnifier_offset_x", 0f))
-    val magnifierOffsetX: StateFlow<Float> = _magnifierOffsetX.asStateFlow()
-
-    private val _magnifierOffsetY = MutableStateFlow(prefs.getFloat("magnifier_offset_y", 150f))
-    val magnifierOffsetY: StateFlow<Float> = _magnifierOffsetY.asStateFlow()
-
-    private val _magnifierSize = MutableStateFlow(prefs.getFloat("magnifier_size", 150f))
-    val magnifierSize: StateFlow<Float> = _magnifierSize.asStateFlow()
-
-    private val _zoomFactor = MutableStateFlow(prefs.getFloat("zoom_factor", 6f))
-    val zoomFactor: StateFlow<Float> = _zoomFactor.asStateFlow()
-
-    fun updateMagnifierOffsetX(value: Float) {
-        _magnifierOffsetX.value = value
-        prefs.edit().putFloat("magnifier_offset_x", value).apply()
-    }
-
-    fun updateMagnifierOffsetY(value: Float) {
-        _magnifierOffsetY.value = value
-        prefs.edit().putFloat("magnifier_offset_y", value).apply()
-    }
-
-    fun updateMagnifierSize(value: Float) {
-        _magnifierSize.value = value
-        prefs.edit().putFloat("magnifier_size", value).apply()
-    }
-
-    fun updateZoomFactor(value: Float) {
-        _zoomFactor.value = value
-        prefs.edit().putFloat("zoom_factor", value).apply()
-    }
+    private val _histogramData = MutableStateFlow<ImageUtils.HistogramData?>(null)
+    val histogramData: StateFlow<ImageUtils.HistogramData?> = _histogramData.asStateFlow()
 
     fun loadImage(uri: Uri, name: String, path: String) {
         viewModelScope.launch {
@@ -95,6 +65,7 @@ class ImageColorPickerViewModel(application: Application) : AndroidViewModel(app
             withContext(Dispatchers.IO) {
                 val bitmap = ImageUtils.loadBitmap(getApplication(), uri)
                 _bitmap.value = bitmap
+                bitmap?.let { _histogramData.value = ImageUtils.calculateHistogram(it) }
             }
             _isLoading.value = false
         }
@@ -113,10 +84,7 @@ class ImageColorPickerViewModel(application: Application) : AndroidViewModel(app
 
     fun setTouching(isTouching: Boolean) {
         _isTouching.value = isTouching
-        if (!isTouching) {
-            _currentLabColor.value = null
-            _sampledPixelColor.value = null
-        }
+        // Keep colors displayed after sampling ends
     }
 
     fun sampleColorAtPoint(screenX: Float, screenY: Float) {
@@ -134,8 +102,10 @@ class ImageColorPickerViewModel(application: Application) : AndroidViewModel(app
         val g = (pixel shr 8) and 0xFF
         val b = pixel and 0xFF
 
-        _sampledPixelColor.value = android.graphics.Color.rgb(r, g, b)
+        val rgbColor = android.graphics.Color.rgb(r, g, b)
+        _sampledPixelColor.value = rgbColor
         _currentLabColor.value = ColorUtils.rgbToLab(r, g, b)
+
     }
 
     fun getMagnifierBitmap(centerX: Float, centerY: Float, size: Int, zoom: Int): Bitmap? {
@@ -171,5 +141,6 @@ class ImageColorPickerViewModel(application: Application) : AndroidViewModel(app
         _currentLabColor.value = null
         _sampledPixelColor.value = null
         _isTouching.value = false
+        _histogramData.value = null
     }
 }

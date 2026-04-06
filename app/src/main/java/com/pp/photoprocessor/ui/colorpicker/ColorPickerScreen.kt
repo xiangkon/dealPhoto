@@ -30,6 +30,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pp.photoprocessor.ui.theme.*
+import com.pp.photoprocessor.util.ColorUtils
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -38,7 +39,6 @@ fun ColorPickerScreen(
     viewModel: ColorPickerViewModel = viewModel()
 ) {
     val context = LocalContext.current
-    val activity = context as? Activity
 
     val hasOverlayPermission by viewModel.hasOverlayPermission.collectAsState()
     val hasMediaProjection by viewModel.hasMediaProjection.collectAsState()
@@ -150,14 +150,14 @@ fun ColorPickerScreen(
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
-                        "放大倍数: ${zoomLevel.toInt()}x",
+                        "放大倍数: ${String.format("%.1f", zoomLevel)}x",
                         style = MaterialTheme.typography.titleSmall,
                         color = TextSecondary
                     )
                     Slider(
                         value = zoomLevel,
                         onValueChange = { viewModel.updateZoomLevel(it) },
-                        valueRange = 1f..10f,
+                        valueRange = 1f..5f,
                         steps = 8,
                         colors = SliderDefaults.colors(thumbColor = Primary, activeTrackColor = Primary)
                     )

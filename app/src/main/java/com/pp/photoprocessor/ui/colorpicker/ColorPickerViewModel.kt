@@ -42,8 +42,8 @@ class ColorPickerViewModel(application: Application) : AndroidViewModel(applicat
             serviceBound = true
             _isServiceRunning.value = true
 
-            floatingService?.setOnColorChangedListener { lab ->
-                _currentLabColor.value = lab
+            floatingService?.setOnColorChangedListener { screenColor ->
+                _currentLabColor.value = screenColor.lab
             }
 
             // Apply pending projection if any
@@ -126,6 +126,6 @@ class ColorPickerViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun updateZoomLevel(level: Float) {
-        _zoomLevel.value = level.coerceIn(1f, 10f)
+        _zoomLevel.value = level.coerceIn(1f, 5f)
     }
 }

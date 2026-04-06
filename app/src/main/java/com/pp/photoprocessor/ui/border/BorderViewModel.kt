@@ -2,9 +2,11 @@ package com.pp.photoprocessor.ui.border
 
 import android.app.Application
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.pp.photoprocessor.data.local.BorderDataStore
 import com.pp.photoprocessor.data.local.LogoDataStore
 import com.pp.photoprocessor.domain.model.ExifData
 import com.pp.photoprocessor.domain.model.ImageItem
@@ -21,6 +23,22 @@ import kotlinx.coroutines.withContext
 class BorderViewModel(application: Application) : AndroidViewModel(application) {
 
     private val logoDataStore = LogoDataStore(application)
+    private val borderDataStore = BorderDataStore(application)
+
+    init {
+        viewModelScope.launch {
+            val settings = borderDataStore.settings.first()
+            _leftRightTopRatio.value = settings.leftRightTopRatio
+            _bottomRatio.value = settings.bottomRatio
+            _logoScale.value = settings.logoScale
+            _logoPosition.value = settings.logoPosition
+            _showExif.value = settings.showExif
+            _showLogo.value = settings.showLogo
+            _fontSize.value = settings.fontSize
+            _exifPosition.value = settings.exifPosition
+            _borderColor.value = settings.borderColor
+        }
+    }
 
     // Image state
     private val _images = MutableStateFlow<List<ImageItem>>(emptyList())
@@ -71,6 +89,9 @@ class BorderViewModel(application: Application) : AndroidViewModel(application) 
     private val _exifPosition = MutableStateFlow(ExifPosition.RIGHT)
     val exifPosition: StateFlow<ExifPosition> = _exifPosition.asStateFlow()
 
+    private val _borderColor = MutableStateFlow(Color.WHITE)
+    val borderColor: StateFlow<Int> = _borderColor.asStateFlow()
+
     // UI state
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
@@ -80,6 +101,9 @@ class BorderViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _errorMessage = MutableStateFlow<String?>(null)
     val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
+
+    private val _saveQuality = MutableStateFlow(95)
+    val saveQuality: StateFlow<Int> = _saveQuality.asStateFlow()
 
     fun loadImages(uris: List<Uri>) {
         viewModelScope.launch {
@@ -111,26 +135,42 @@ class BorderViewModel(application: Application) : AndroidViewModel(application) 
     fun updateBorderRatios(leftRightTop: Float, bottom: Float) {
         _leftRightTopRatio.value = leftRightTop.coerceIn(0.01f, 0.3f)
         _bottomRatio.value = bottom.coerceIn(0.01f, 0.3f)
+        viewModelScope.launch {
+            borderDataStore.updateLeftRightTopRatio(_leftRightTopRatio.value)
+            borderDataStore.updateBottomRatio(_bottomRatio.value)
+        }
         updatePreview()
     }
 
     fun updateLogoScale(scale: Float) {
         _logoScale.value = scale.coerceIn(0.01f, 0.3f)
+        viewModelScope.launch {
+            borderDataStore.updateLogoScale(_logoScale.value)
+        }
         updatePreview()
     }
 
     fun updateLogoPosition(position: LogoPosition) {
         _logoPosition.value = position
+        viewModelScope.launch {
+            borderDataStore.updateLogoPosition(position)
+        }
         updatePreview()
     }
 
     fun updateShowExif(show: Boolean) {
         _showExif.value = show
+        viewModelScope.launch {
+            borderDataStore.updateShowExif(show)
+        }
         updatePreview()
     }
 
     fun updateShowLogo(show: Boolean) {
         _showLogo.value = show
+        viewModelScope.launch {
+            borderDataStore.updateShowLogo(show)
+        }
         updatePreview()
     }
 
@@ -140,13 +180,31 @@ class BorderViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun updateFontSize(size: Float) {
-        _fontSize.value = size.coerceIn(8f, 48f)
+        _fontSize.value = size.coerceIn(8f, 100f)
+        viewModelScope.launch {
+            borderDataStore.updateFontSize(_fontSize.value)
+        }
         updatePreview()
     }
 
     fun updateExifPosition(position: ExifPosition) {
         _exifPosition.value = position
+        viewModelScope.launch {
+            borderDataStore.updateExifPosition(position)
+        }
         updatePreview()
+    }
+
+    fun updateBorderColor(color: Int) {
+        _borderColor.value = color
+        viewModelScope.launch {
+            borderDataStore.updateBorderColor(color)
+        }
+        updatePreview()
+    }
+
+    fun updateSaveQuality(quality: Int) {
+        _saveQuality.value = quality.coerceIn(50, 100)
     }
 
     fun selectLogo(logo: LogoItem?) {
@@ -201,7 +259,8 @@ class BorderViewModel(application: Application) : AndroidViewModel(application) 
                 showLogo = _showLogo.value,
                 exifData = _exifData.value,
                 fontSize = _fontSize.value,
-                exifPosition = _exifPosition.value
+                exifPosition = _exifPosition.value,
+                borderColor = _borderColor.value
             )
 
             val preview = ImageUtils.applyBorder(bitmap, logo, params)
@@ -212,29 +271,61 @@ class BorderViewModel(application: Application) : AndroidViewModel(application) 
     fun saveImage(overwrite: Boolean) {
         viewModelScope.launch {
             _isLoading.value = true
-            val bitmap = _previewBitmap.value ?: run {
-                _errorMessage.value = "No image to save"
+            val images = _images.value
+            if (images.isEmpty()) {
+                _errorMessage.value = "No images to save"
                 _isLoading.value = false
                 return@launch
             }
 
-            val originalUri = _images.value.firstOrNull()?.uri ?: run {
-                _errorMessage.value = "No source image"
-                _isLoading.value = false
-                return@launch
-            }
-
-            val result = ImageUtils.saveImage(
-                getApplication(),
-                bitmap,
-                originalUri,
-                overwrite
+            val logo = _selectedLogoBitmap.value
+            val params = BorderParams(
+                leftRightTopRatio = _leftRightTopRatio.value,
+                bottomRatio = _bottomRatio.value,
+                logoScale = _logoScale.value,
+                logoPosition = _logoPosition.value,
+                showExif = _showExif.value,
+                showLogo = _showLogo.value,
+                exifData = _exifData.value,
+                fontSize = _fontSize.value,
+                exifPosition = _exifPosition.value,
+                borderColor = _borderColor.value
             )
 
-            if (result != null) {
+            var successCount = 0
+            var failCount = 0
+
+            for (imageItem in images) {
+                val (bitmap, _) = withContext(Dispatchers.IO) {
+                    ImageUtils.loadBitmapWithExif(getApplication(), imageItem.uri)
+                }
+
+                if (bitmap != null) {
+                    val borderedBitmap = ImageUtils.applyBorder(bitmap, logo, params)
+                    val result = withContext(Dispatchers.IO) {
+                        ImageUtils.saveImage(
+                            getApplication(),
+                            borderedBitmap,
+                            imageItem.uri,
+                            overwrite,
+                            _saveQuality.value
+                        )
+                    }
+                    if (result != null) {
+                        successCount++
+                    } else {
+                        failCount++
+                    }
+                } else {
+                    failCount++
+                }
+            }
+
+            if (successCount > 0) {
                 _saveSuccess.value = true
-            } else {
-                _errorMessage.value = "Failed to save image"
+            }
+            if (failCount > 0) {
+                _errorMessage.value = "Failed to save $failCount image(s)"
             }
             _isLoading.value = false
         }

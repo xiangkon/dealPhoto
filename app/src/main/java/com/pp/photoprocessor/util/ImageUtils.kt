@@ -27,7 +27,8 @@ object ImageUtils {
         val showLogo: Boolean,          // Whether to show logo
         val exifData: ExifData,
         val fontSize: Float,
-        val exifPosition: ExifPosition
+        val exifPosition: ExifPosition,
+        val borderColor: Int = Color.WHITE  // Border color
     )
 
     enum class LogoPosition { LEFT, CENTER, RIGHT }
@@ -78,28 +79,34 @@ object ImageUtils {
         val result = Bitmap.createBitmap(newWidth, newHeight, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(result)
 
-        // Fill with white background
-        canvas.drawColor(Color.WHITE)
+        // Fill with border color
+        canvas.drawColor(params.borderColor)
 
         // Draw original image (with top border space)
         canvas.drawBitmap(original, leftRightTop.toFloat(), leftRightTop.toFloat(), null)
 
-        // Draw logo if available - positioned in the bottom border area
+        // Calculate logo dimensions and position first (needed for EXIF alignment)
+        var logoDrawn = false
+        var logoBottomY = 0f
+        var scaledH = 0
+
         logo?.let { logoBitmap ->
             if (params.showLogo && logoSize > 0) {
                 // Maintain aspect ratio: scale based on shortest edge
                 val logoAspect = logoBitmap.width.toFloat() / logoBitmap.height.toFloat()
-                val (scaledW, scaledH) = if (logoAspect > 1) {
+                val (scaledW, scaledHTemp) = if (logoAspect > 1) {
                     // Landscape: width is longer
                     logoSize to (logoSize / logoAspect).toInt()
                 } else {
                     // Portrait or square: height is longer or equal
                     (logoSize * logoAspect).toInt() to logoSize
                 }
+                scaledH = scaledHTemp
                 val scaledLogo = Bitmap.createScaledBitmap(logoBitmap, scaledW, scaledH, true)
 
                 // Logo Y position: center of bottom border area
                 val logoY = original.height + leftRightTop + bottom / 2f - scaledH / 2f
+                logoBottomY = logoY + scaledH
 
                 val logoX = when (params.logoPosition) {
                     LogoPosition.LEFT -> leftRightTop.toFloat()
@@ -108,6 +115,7 @@ object ImageUtils {
                 }
 
                 canvas.drawBitmap(scaledLogo, logoX, logoY, null)
+                logoDrawn = true
             }
         }
 
@@ -131,10 +139,15 @@ object ImageUtils {
                 ExifPosition.RIGHT -> leftRightTop + original.width - textBounds.width().toFloat()
             }
 
-            // Position Y - vertically centered in bottom border (same as logo vertical center)
-            val bottomBorderCenterY = original.height + leftRightTop + bottom / 2f
-            // Adjust for text baseline - text center should align with bottom border center
-            val textY = bottomBorderCenterY + (textBounds.height()) / 2f - paint.descent()
+            // Position Y - if logo exists, align to logo bottom; otherwise center in bottom border
+            val textY = if (logoDrawn) {
+                // Align to logo bottom with 10px spacing
+                logoBottomY + 10f
+            } else {
+                // Vertically centered in bottom border
+                val bottomBorderCenterY = original.height + leftRightTop + bottom / 2f
+                bottomBorderCenterY + (textBounds.height()) / 2f - paint.descent()
+            }
 
             canvas.drawText(text, textX, textY, paint)
         }
@@ -160,13 +173,14 @@ object ImageUtils {
         context: Context,
         bitmap: Bitmap,
         originalUri: Uri,
-        overwrite: Boolean
+        overwrite: Boolean,
+        quality: Int = 95
     ): Uri? = withContext(Dispatchers.IO) {
         try {
             if (overwrite) {
                 // Get the original file path and overwrite
                 context.contentResolver.openOutputStream(originalUri, "wt")?.use { outputStream ->
-                    bitmap.compress(Bitmap.CompressFormat.JPEG, 100, outputStream)
+                    bitmap.compress(Bitmap.CompressFormat.JPEG, quality, outputStream)
                 }
                 originalUri
             } else {
@@ -190,7 +204,7 @@ object ImageUtils {
 
                 newUri?.let { uri ->
                     context.contentResolver.openOutputStream(uri)?.use { outputStream ->
-                        bitmap.compress(Bitmap.CompressFormat.JPEG, 100, outputStream)
+                        bitmap.compress(Bitmap.CompressFormat.JPEG, quality, outputStream)
                     }
                 }
                 newUri

@@ -13,6 +13,26 @@ object ColorUtils {
         val b: Double
     )
 
+    data class RGBColor(
+        val r: Int,
+        val g: Int,
+        val b: Int
+    )
+
+    data class ScreenColor(
+        val lab: LABColor,
+        val rgb: RGBColor
+    )
+
+    fun rgbToHex(r: Int, g: Int, b: Int): String =
+        String.format("#%02X%02X%02X", r, g, b)
+
+    fun rgbToHsv(r: Int, g: Int, b: Int): FloatArray {
+        val hsv = FloatArray(3)
+        android.graphics.Color.RGBToHSV(r, g, b, hsv)
+        return hsv
+    }
+
     fun rgbToLab(r: Int, g: Int, b: Int): LABColor {
         // RGB to XYZ
         var rNorm = r / 255.0
@@ -59,5 +79,45 @@ object ColorUtils {
         val clampedX = x.coerceIn(0, bitmap.width - 1)
         val clampedY = y.coerceIn(0, bitmap.height - 1)
         return bitmap.getPixel(clampedX, clampedY)
+    }
+
+    // LAB to RGB conversion (inverse of rgbToLab)
+    fun labToRgb(lab: LABColor): Int {
+        // LAB to XYZ
+        var yNorm = (lab.l + 16) / 116
+        var xNorm = lab.a / 500 + yNorm
+        var zNorm = yNorm - lab.b / 200
+
+        val refX = 95.047
+        val refY = 100.0
+        val refZ = 108.883
+
+        xNorm = if (Math.pow(xNorm, 3.0) > 0.008856) Math.pow(xNorm, 3.0) else (xNorm - 16.0 / 116.0) / 7.787
+        yNorm = if (Math.pow(yNorm, 3.0) > 0.008856) Math.pow(yNorm, 3.0) else (yNorm - 16.0 / 116.0) / 7.787
+        zNorm = if (Math.pow(zNorm, 3.0) > 0.008856) Math.pow(zNorm, 3.0) else (zNorm - 16.0 / 116.0) / 7.787
+
+        val x = xNorm * refX
+        val y = yNorm * refY
+        val z = zNorm * refZ
+
+        // XYZ to RGB
+        var r = x * 3.2404542 + y * -1.5371385 + z * -0.4985314
+        var g = x * -0.9692660 + y * 1.8760108 + z * 0.0415560
+        var bValue = x * 0.0556434 + y * -0.2040259 + z * 1.0572252
+
+        // Normalize to 0-255
+        r /= 100.0
+        g /= 100.0
+        bValue /= 100.0
+
+        r = if (r > 0.0031308) 1.055 * Math.pow(r, 1.0 / 2.4) - 0.055 else 12.92 * r
+        g = if (g > 0.0031308) 1.055 * Math.pow(g, 1.0 / 2.4) - 0.055 else 12.92 * g
+        bValue = if (bValue > 0.0031308) 1.055 * Math.pow(bValue, 1.0 / 2.4) - 0.055 else 12.92 * bValue
+
+        val ri = (r * 255).toInt().coerceIn(0, 255)
+        val gi = (g * 255).toInt().coerceIn(0, 255)
+        val bi = (bValue * 255).toInt().coerceIn(0, 255)
+
+        return android.graphics.Color.rgb(ri, gi, bi)
     }
 }
