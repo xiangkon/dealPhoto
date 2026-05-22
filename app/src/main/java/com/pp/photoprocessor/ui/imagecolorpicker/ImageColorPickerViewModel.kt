@@ -94,8 +94,19 @@ class ImageColorPickerViewModel(application: Application) : AndroidViewModel(app
         val offsetY = _imageDisplayOffsetY.value
 
         // Convert screen coordinates to bitmap coordinates
-        val bitmapX = ((screenX - offsetX) / scale).toInt().coerceIn(0, bmp.width - 1)
-        val bitmapY = ((screenY - offsetY) / scale).toInt().coerceIn(0, bmp.height - 1)
+        val bitmapXFloat = (screenX - offsetX) / scale
+        val bitmapYFloat = (screenY - offsetY) / scale
+
+        if (bitmapXFloat < 0f || bitmapYFloat < 0f ||
+            bitmapXFloat >= bmp.width || bitmapYFloat >= bmp.height
+        ) {
+            _sampledPixelColor.value = null
+            _currentLabColor.value = null
+            return
+        }
+
+        val bitmapX = bitmapXFloat.toInt().coerceIn(0, bmp.width - 1)
+        val bitmapY = bitmapYFloat.toInt().coerceIn(0, bmp.height - 1)
 
         val pixel = ColorUtils.getColorAtPixel(bmp, bitmapX, bitmapY)
         val r = (pixel shr 16) and 0xFF
@@ -115,8 +126,17 @@ class ImageColorPickerViewModel(application: Application) : AndroidViewModel(app
         val offsetY = _imageDisplayOffsetY.value
 
         // Convert screen coordinates to bitmap coordinates
-        val bitmapX = ((centerX - offsetX) / scale).toInt()
-        val bitmapY = ((centerY - offsetY) / scale).toInt()
+        val bitmapXFloat = (centerX - offsetX) / scale
+        val bitmapYFloat = (centerY - offsetY) / scale
+
+        if (bitmapXFloat < 0f || bitmapYFloat < 0f ||
+            bitmapXFloat >= bmp.width || bitmapYFloat >= bmp.height
+        ) {
+            return null
+        }
+
+        val bitmapX = bitmapXFloat.toInt()
+        val bitmapY = bitmapYFloat.toInt()
 
         val sampleSize = (size / zoom).toInt()
         val halfSample = sampleSize / 2

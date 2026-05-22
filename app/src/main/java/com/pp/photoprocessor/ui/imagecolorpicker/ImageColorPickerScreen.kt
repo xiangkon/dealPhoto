@@ -42,11 +42,11 @@ import com.pp.photoprocessor.ui.theme.*
 import com.pp.photoprocessor.ui.colorpicker.ColorWheel
 import com.pp.photoprocessor.util.ColorUtils
 import com.pp.photoprocessor.util.ImageUtils
-import kotlin.math.roundToInt
+import kotlin.math.min
 
 // Fixed values
 private const val MAGNIFIER_SIZE = 100
-private const val ZOOM_FACTOR = 1.5f
+private const val ZOOM_FACTOR = 2
 private const val COLOR_WHEEL_SIZE = 100f
 private const val COLOR_WHEEL_MARKER_SIZE = 8f
 
@@ -274,8 +274,24 @@ fun ImageColorPickerScreen(
             LaunchedEffect(touchX, touchY, sampledPixelColor) {
                 if (sampledPixelColor != null && bitmap != null) {
                     magnifierBitmap = viewModel.getMagnifierBitmap(
-                        touchX, touchY, MAGNIFIER_SIZE, ZOOM_FACTOR.toInt()
+                        touchX, touchY, MAGNIFIER_SIZE, ZOOM_FACTOR
                     )
+                }
+            }
+
+            LaunchedEffect(bitmap, imageContainerSize) {
+                val bmp = bitmap
+                if (bmp != null && imageContainerSize.width > 0 && imageContainerSize.height > 0) {
+                    val scale = min(
+                        imageContainerSize.width.toFloat() / bmp.width.toFloat(),
+                        imageContainerSize.height.toFloat() / bmp.height.toFloat()
+                    )
+                    val displayedWidth = bmp.width * scale
+                    val displayedHeight = bmp.height * scale
+                    val offsetX = (imageContainerSize.width - displayedWidth) / 2f
+                    val offsetY = (imageContainerSize.height - displayedHeight) / 2f
+
+                    viewModel.setImageDisplayInfo(offsetX, offsetY, scale)
                 }
             }
 

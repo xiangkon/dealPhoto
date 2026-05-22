@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="80" y1="60" x2="940" y2="940" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#151F2C"/>
+      <stop offset="1" stop-color="#05070A"/>
+    </linearGradient>
+    <linearGradient id="prism" x1="292" y1="194" x2="724" y2="760" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#F4FBFF"/>
+      <stop offset="1" stop-color="#8DCBFF"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" rx="226" fill="url(#bg)"/>
+  <path d="M240 290L512 150L784 290L784 616L512 792L240 616Z" fill="#0F1722" stroke="#EAF6FF" stroke-width="24"/>
+  <path d="M512 150L784 616L512 792L240 616Z" fill="url(#prism)" opacity="0.18"/>
+  <path d="M512 150V792M240 290L784 616M784 290L240 616" stroke="#DFF2FF" stroke-width="16" opacity="0.68"/>
+  <path d="M260 808C331 754 384 795 439 713C494 632 543 765 604 668C666 569 720 633 782 520" fill="none" stroke="#EAF6FF" stroke-width="28" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M260 808C331 754 384 795 439 713C494 632 543 765 604 668C666 569 720 633 782 520V870H260Z" fill="#4A9EFF" opacity="0.2"/>
+  <path d="M372 480L660 332" stroke="#F5F9FF" stroke-width="34" stroke-linecap="round" opacity="0.92"/>
+  <path d="M655 332L815 287" stroke="#4A9EFF" stroke-width="26" stroke-linecap="round"/>
+  <path d="M655 332L820 363" stroke="#54E09B" stroke-width="26" stroke-linecap="round"/>
+  <path d="M655 332L796 442" stroke="#FF657C" stroke-width="26" stroke-linecap="round"/>
+  <circle cx="610" cy="610" r="44" fill="#F7D46A"/>
+  <path d="M610 568V652M568 610H652" stroke="#101923" stroke-width="15" stroke-linecap="round"/>
+</svg>

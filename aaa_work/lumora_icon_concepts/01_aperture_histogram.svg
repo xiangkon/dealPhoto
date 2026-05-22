@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="120" y1="80" x2="900" y2="960" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#182332"/>
+      <stop offset="0.55" stop-color="#0D121A"/>
+      <stop offset="1" stop-color="#05070B"/>
+    </linearGradient>
+    <linearGradient id="glass" x1="270" y1="150" x2="760" y2="820" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#EAF6FF"/>
+      <stop offset="1" stop-color="#8ECFFF"/>
+    </linearGradient>
+    <linearGradient id="hist" x1="260" y1="710" x2="770" y2="710" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#4A9EFF"/>
+      <stop offset="0.5" stop-color="#54E09B"/>
+      <stop offset="1" stop-color="#FF657C"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" rx="226" fill="url(#bg)"/>
+  <path d="M0 742C170 645 295 702 440 594C610 468 725 315 1024 352V1024H0Z" fill="#172A3D" opacity="0.54"/>
+  <circle cx="512" cy="424" r="250" fill="none" stroke="url(#glass)" stroke-width="54"/>
+  <circle cx="512" cy="424" r="92" fill="none" stroke="#EAF6FF" stroke-width="32"/>
+  <path d="M512 174L648 197L572 354Z" fill="#7EC7FF" opacity="0.92"/>
+  <path d="M700 224L831 380L639 390Z" fill="#59DB94" opacity="0.9"/>
+  <path d="M822 437L739 628L613 474Z" fill="#F6D56E" opacity="0.92"/>
+  <path d="M683 672L500 772L500 555Z" fill="#FF667E" opacity="0.9"/>
+  <path d="M452 766L262 656L433 552Z" fill="#9A8CFF" opacity="0.9"/>
+  <path d="M227 603L170 398L392 461Z" fill="#63E0D2" opacity="0.9"/>
+  <path d="M230 806C292 756 344 796 401 721C459 645 512 782 575 686C638 590 686 655 753 552" fill="none" stroke="#EAF6FF" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M230 806C292 756 344 796 401 721C459 645 512 782 575 686C638 590 686 655 753 552V872H230Z" fill="url(#hist)" opacity="0.32"/>
+  <circle cx="778" cy="552" r="45" fill="#F7D46A"/>
+  <path d="M778 507V597M733 552H823" stroke="#0D121A" stroke-width="16" stroke-linecap="round"/>
+</svg>
