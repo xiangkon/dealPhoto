@@ -12,6 +12,7 @@ import com.pp.photoprocessor.data.ai.AiSettingsStore
 import com.pp.photoprocessor.data.ai.ZhipuAiClient
 import com.pp.photoprocessor.data.media.MediaStoreDataSource
 import com.pp.photoprocessor.domain.model.PhotoItem
+import com.pp.photoprocessor.domain.model.PhotoSortOption
 import com.pp.photoprocessor.util.ColorUtils
 import com.pp.photoprocessor.util.ImageUtils
 import kotlinx.coroutines.Dispatchers
@@ -55,6 +56,7 @@ class PhotoViewerViewModel(application: Application) : AndroidViewModel(applicat
     private val aiSettingsStore = AiSettingsStore(application)
     private val aiClient = ZhipuAiClient()
     private var loadedAlbumId: String? = null
+    private var loadedSortOption: PhotoSortOption? = null
     private var loadedBitmapPhotoId: Long? = null
     private var aiSettings = aiSettingsStore.getSettings()
 
@@ -68,9 +70,16 @@ class PhotoViewerViewModel(application: Application) : AndroidViewModel(applicat
         )
     }
 
-    fun loadAlbum(albumId: String, startIndex: Int) {
-        if (loadedAlbumId == albumId && _uiState.value.photos.isNotEmpty()) return
+    fun loadAlbum(albumId: String, startIndex: Int, sortOption: PhotoSortOption = PhotoSortOption()) {
+        if (loadedAlbumId == albumId &&
+            loadedSortOption == sortOption &&
+            _uiState.value.photos.isNotEmpty()
+        ) {
+            return
+        }
         loadedAlbumId = albumId
+        loadedSortOption = sortOption
+        loadedBitmapPhotoId = null
 
         viewModelScope.launch {
             _uiState.value = PhotoViewerUiState(
@@ -78,7 +87,7 @@ class PhotoViewerViewModel(application: Application) : AndroidViewModel(applicat
                 isAiConfigured = aiSettings.isConfigured,
                 aiModel = aiSettings.model
             )
-            runCatching { dataSource.getPhotos(albumId) }
+            runCatching { dataSource.getPhotos(albumId, sortOption) }
                 .onSuccess { photos ->
                     val index = startIndex.coerceIn(0, (photos.size - 1).coerceAtLeast(0))
                     _uiState.value = PhotoViewerUiState(

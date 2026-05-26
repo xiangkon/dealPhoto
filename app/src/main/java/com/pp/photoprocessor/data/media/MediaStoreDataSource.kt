@@ -5,6 +5,8 @@ import android.content.Context
 import android.provider.MediaStore
 import com.pp.photoprocessor.domain.model.AlbumItem
 import com.pp.photoprocessor.domain.model.PhotoItem
+import com.pp.photoprocessor.domain.model.PhotoSortField
+import com.pp.photoprocessor.domain.model.PhotoSortOption
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -28,8 +30,22 @@ class MediaStoreDataSource(private val context: Context) {
             .sortedByDescending { it.latestDateTaken }
     }
 
-    suspend fun getPhotos(albumId: String): List<PhotoItem> = withContext(Dispatchers.IO) {
-        queryPhotos(albumId = albumId)
+    suspend fun getPhotos(
+        albumId: String,
+        sortOption: PhotoSortOption = PhotoSortOption()
+    ): List<PhotoItem> = withContext(Dispatchers.IO) {
+        queryPhotos(albumId = albumId).sortedWith(photoComparator(sortOption))
+    }
+
+    private fun photoComparator(sortOption: PhotoSortOption): Comparator<PhotoItem> {
+        val comparator = when (sortOption.field) {
+            PhotoSortField.Time -> compareBy<PhotoItem> { it.dateTaken }
+                .thenBy { it.displayName.lowercase() }
+
+            PhotoSortField.Name -> compareBy<PhotoItem> { it.displayName.lowercase() }
+                .thenBy { it.dateTaken }
+        }
+        return if (sortOption.isAscending) comparator else comparator.reversed()
     }
 
     private fun queryPhotos(albumId: String?): List<PhotoItem> {

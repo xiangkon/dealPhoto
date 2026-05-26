@@ -4,7 +4,9 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -24,10 +26,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -36,24 +42,28 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import com.pp.photoprocessor.data.ai.AiSettingsStore
+import com.pp.photoprocessor.domain.model.PhotoSortOption
 import com.pp.photoprocessor.ui.colorpicker.ColorWheel
 import com.pp.photoprocessor.ui.components.RgbHistogramCanvas
+import kotlin.math.sqrt
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PhotoViewerScreen(
     albumId: String,
     startIndex: Int,
+    sortOption: PhotoSortOption,
     onNavigateBack: () -> Unit,
     viewModel: PhotoViewerViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val pagerState = rememberPagerState(pageCount = { uiState.photos.size.coerceAtLeast(1) })
     var viewerSize by remember { mutableStateOf(IntSize.Zero) }
-    var didInitialScroll by remember(albumId, startIndex) { mutableStateOf(false) }
+    var isImageZoomed by remember { mutableStateOf(false) }
+    var didInitialScroll by remember(albumId, startIndex, sortOption) { mutableStateOf(false) }
 
-    LaunchedEffect(albumId, startIndex) {
-        viewModel.loadAlbum(albumId, startIndex)
+    LaunchedEffect(albumId, startIndex, sortOption) {
+        viewModel.loadAlbum(albumId, startIndex, sortOption)
     }
 
     LaunchedEffect(uiState.photos.size) {
@@ -66,6 +76,7 @@ fun PhotoViewerScreen(
     LaunchedEffect(pagerState.currentPage, uiState.photos.size) {
         if (uiState.photos.isNotEmpty()) {
             viewModel.onPageChanged(pagerState.currentPage.coerceIn(uiState.photos.indices))
+            isImageZoomed = false
         }
     }
 
@@ -102,23 +113,35 @@ fun PhotoViewerScreen(
                 } else {
                     Modifier.fillMaxSize()
                 },
-                userScrollEnabled = !uiState.isSamplingEnabled
+                userScrollEnabled = !uiState.isSamplingEnabled && !isImageZoomed
             ) { page ->
                 val photo = uiState.photos.getOrNull(page)
                 if (page == uiState.currentIndex && uiState.currentBitmap != null) {
-                    Image(
-                        bitmap = uiState.currentBitmap!!.asImageBitmap(),
-                        contentDescription = photo?.displayName,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Fit
-                    )
+                    ZoomablePhoto(
+                        pageKey = photo?.id,
+                        enabled = !uiState.isSamplingEnabled,
+                        onZoomChanged = { isImageZoomed = it }
+                    ) { imageModifier ->
+                        Image(
+                            bitmap = uiState.currentBitmap!!.asImageBitmap(),
+                            contentDescription = photo?.displayName,
+                            modifier = imageModifier,
+                            contentScale = ContentScale.Fit
+                        )
+                    }
                 } else {
-                    AsyncImage(
-                        model = photo?.uri,
-                        contentDescription = photo?.displayName,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Fit
-                    )
+                    ZoomablePhoto(
+                        pageKey = photo?.id,
+                        enabled = !uiState.isSamplingEnabled,
+                        onZoomChanged = { isImageZoomed = it }
+                    ) { imageModifier ->
+                        AsyncImage(
+                            model = photo?.uri,
+                            contentDescription = photo?.displayName,
+                            modifier = imageModifier,
+                            contentScale = ContentScale.Fit
+                        )
+                    }
                 }
             }
         }
@@ -229,6 +252,144 @@ fun PhotoViewerScreen(
 }
 
 private val AiModeTopBarClearance = 76.dp
+
+@Composable
+private fun ZoomablePhoto(
+    pageKey: Any?,
+    enabled: Boolean,
+    onZoomChanged: (Boolean) -> Unit,
+    content: @Composable (Modifier) -> Unit
+) {
+    var containerSize by remember { mutableStateOf(IntSize.Zero) }
+    var scale by remember(pageKey) { mutableStateOf(1f) }
+    var offset by remember(pageKey) { mutableStateOf(Offset.Zero) }
+
+    LaunchedEffect(pageKey, enabled) {
+        if (!enabled) {
+            scale = 1f
+            offset = Offset.Zero
+            onZoomChanged(false)
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .onSizeChanged { containerSize = it }
+            .then(
+                if (enabled) {
+                    Modifier.pointerInput(pageKey) {
+                        detectTapGestures(
+                            onDoubleTap = {
+                                if (scale > 1.01f) {
+                                    scale = 1f
+                                    offset = Offset.Zero
+                                    onZoomChanged(false)
+                                } else {
+                                    scale = DoubleTapZoomScale
+                                    offset = Offset.Zero
+                                    onZoomChanged(true)
+                                }
+                            }
+                        )
+                    }
+                } else {
+                    Modifier
+                }
+            )
+            .then(
+                if (enabled) {
+                    Modifier.pointerInput(pageKey, containerSize) {
+                        awaitEachGesture {
+                            var previousCentroid: Offset? = null
+                            var previousDistance: Float? = null
+                            var isDragging = false
+                            do {
+                                val event = awaitPointerEvent()
+                                val pressedChanges = event.changes.filter { it.pressed }
+                                if (pressedChanges.size >= 2) {
+                                    event.changes.forEach { it.consume() }
+                                    isDragging = true
+                                    val centroid = pressedChanges.centroid()
+                                    val distance = pressedChanges.averageDistanceTo(centroid)
+                                    val lastDistance = previousDistance
+                                    if (lastDistance != null && lastDistance > 0f) {
+                                        val nextScale = (scale * (distance / lastDistance)).coerceIn(1f, 5f)
+                                        val pan = previousCentroid?.let { centroid - it } ?: Offset.Zero
+                                        scale = nextScale
+                                        offset = if (nextScale <= 1.01f) {
+                                            Offset.Zero
+                                        } else {
+                                            clampZoomOffset(offset + pan, nextScale, containerSize)
+                                        }
+                                        onZoomChanged(nextScale > 1.01f)
+                                    }
+                                    previousCentroid = centroid
+                                    previousDistance = distance
+                                } else if (pressedChanges.size == 1 && scale > 1.01f) {
+                                    val change = pressedChanges.first()
+                                    val pan = change.position - change.previousPosition
+                                    val panDist = sqrt(pan.x * pan.x + pan.y * pan.y)
+                                    if (isDragging || panDist > DragThresholdPx) {
+                                        isDragging = true
+                                        change.consume()
+                                        offset = clampZoomOffset(offset + pan, scale, containerSize)
+                                    }
+                                    previousCentroid = null
+                                    previousDistance = null
+                                } else {
+                                    previousCentroid = null
+                                    previousDistance = null
+                                }
+                            } while (event.changes.any { it.pressed })
+                        }
+                    }
+                } else {
+                    Modifier
+                }
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        content(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = offset.x
+                    translationY = offset.y
+                }
+        )
+    }
+}
+
+private fun List<PointerInputChange>.centroid(): Offset {
+    val x = sumOf { it.position.x.toDouble() }.toFloat() / size
+    val y = sumOf { it.position.y.toDouble() }.toFloat() / size
+    return Offset(x, y)
+}
+
+private fun List<PointerInputChange>.averageDistanceTo(centroid: Offset): Float {
+    val distanceSum = sumOf { change ->
+        val dx = change.position.x - centroid.x
+        val dy = change.position.y - centroid.y
+        sqrt((dx * dx + dy * dy).toDouble())
+    }
+    return (distanceSum / size).toFloat()
+}
+
+private fun clampZoomOffset(offset: Offset, scale: Float, containerSize: IntSize): Offset {
+    if (containerSize.width <= 0 || containerSize.height <= 0) return Offset.Zero
+    val maxX = containerSize.width * (scale - 1f) / 2f
+    val maxY = containerSize.height * (scale - 1f) / 2f
+    return Offset(
+        x = offset.x.coerceIn(-maxX, maxX),
+        y = offset.y.coerceIn(-maxY, maxY)
+    )
+}
+
+private const val DoubleTapZoomScale = 2.5f
+private const val DragThresholdPx = 12f
 
 @Composable
 private fun ViewerTopBar(

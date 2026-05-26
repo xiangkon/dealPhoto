@@ -15,15 +15,18 @@ import com.pp.photoprocessor.ui.histogram.HistogramScreen
 import com.pp.photoprocessor.ui.colorpicker.ColorPickerScreen
 import com.pp.photoprocessor.ui.imagecolorpicker.ImageColorPickerScreen
 import com.pp.photoprocessor.ui.viewer.PhotoViewerScreen
+import com.pp.photoprocessor.domain.model.PhotoSortDirection
+import com.pp.photoprocessor.domain.model.PhotoSortField
+import com.pp.photoprocessor.domain.model.PhotoSortOption
 
 sealed class Screen(val route: String) {
     data object Albums : Screen("albums")
     data object AlbumPhotos : Screen("album_photos/{albumId}") {
         fun createRoute(albumId: String) = "album_photos/${Uri.encode(albumId)}"
     }
-    data object PhotoViewer : Screen("photo_viewer/{albumId}/{startIndex}") {
-        fun createRoute(albumId: String, startIndex: Int) =
-            "photo_viewer/${Uri.encode(albumId)}/$startIndex"
+    data object PhotoViewer : Screen("photo_viewer/{albumId}/{startIndex}/{sortField}/{sortDirection}") {
+        fun createRoute(albumId: String, startIndex: Int, sortOption: PhotoSortOption) =
+            "photo_viewer/${Uri.encode(albumId)}/$startIndex/${sortOption.field.name}/${sortOption.direction.name}"
     }
 
     data object Home : Screen("home")
@@ -56,8 +59,8 @@ fun PPNavHost(
             AlbumPhotosScreen(
                 albumId = albumId,
                 onNavigateBack = { navController.popBackStack() },
-                onOpenPhoto = { index ->
-                    navController.navigate(Screen.PhotoViewer.createRoute(albumId, index))
+                onOpenPhoto = { index, sortOption ->
+                    navController.navigate(Screen.PhotoViewer.createRoute(albumId, index, sortOption))
                 }
             )
         }
@@ -65,14 +68,23 @@ fun PPNavHost(
             route = Screen.PhotoViewer.route,
             arguments = listOf(
                 navArgument("albumId") { type = NavType.StringType },
-                navArgument("startIndex") { type = NavType.IntType }
+                navArgument("startIndex") { type = NavType.IntType },
+                navArgument("sortField") { type = NavType.StringType },
+                navArgument("sortDirection") { type = NavType.StringType }
             )
         ) { backStackEntry ->
             val albumId = Uri.decode(backStackEntry.arguments?.getString("albumId").orEmpty())
             val startIndex = backStackEntry.arguments?.getInt("startIndex") ?: 0
+            val sortField = runCatching {
+                PhotoSortField.valueOf(backStackEntry.arguments?.getString("sortField").orEmpty())
+            }.getOrDefault(PhotoSortField.Time)
+            val sortDirection = runCatching {
+                PhotoSortDirection.valueOf(backStackEntry.arguments?.getString("sortDirection").orEmpty())
+            }.getOrDefault(PhotoSortDirection.Descending)
             PhotoViewerScreen(
                 albumId = albumId,
                 startIndex = startIndex,
+                sortOption = PhotoSortOption(sortField, sortDirection),
                 onNavigateBack = { navController.popBackStack() }
             )
         }

@@ -8,6 +8,9 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -16,16 +19,20 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
+import com.pp.photoprocessor.domain.model.PhotoSortDirection
+import com.pp.photoprocessor.domain.model.PhotoSortField
+import com.pp.photoprocessor.domain.model.PhotoSortOption
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AlbumPhotosScreen(
     albumId: String,
     onNavigateBack: () -> Unit,
-    onOpenPhoto: (Int) -> Unit,
+    onOpenPhoto: (Int, PhotoSortOption) -> Unit,
     viewModel: AlbumPhotosViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    var sortMenuExpanded by remember { mutableStateOf(false) }
 
     LaunchedEffect(albumId) {
         viewModel.loadPhotos(albumId)
@@ -49,6 +56,56 @@ fun AlbumPhotosScreen(
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                    }
+                },
+                actions = {
+                    Box {
+                        IconButton(onClick = { sortMenuExpanded = true }) {
+                            Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "排序")
+                        }
+                        DropdownMenu(
+                            expanded = sortMenuExpanded,
+                            onDismissRequest = { sortMenuExpanded = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("按时间") },
+                                onClick = {
+                                    viewModel.setSortField(PhotoSortField.Time)
+                                    sortMenuExpanded = false
+                                },
+                                trailingIcon = {
+                                    if (uiState.sortOption.field == PhotoSortField.Time) {
+                                        Text("✓")
+                                    }
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("按名称") },
+                                onClick = {
+                                    viewModel.setSortField(PhotoSortField.Name)
+                                    sortMenuExpanded = false
+                                },
+                                trailingIcon = {
+                                    if (uiState.sortOption.field == PhotoSortField.Name) {
+                                        Text("✓")
+                                    }
+                                }
+                            )
+                        }
+                    }
+                    IconButton(onClick = viewModel::toggleSortDirection) {
+                        Icon(
+                            imageVector = if (uiState.sortOption.direction == PhotoSortDirection.Ascending) {
+                                Icons.Default.ArrowUpward
+                            } else {
+                                Icons.Default.ArrowDownward
+                            },
+                            contentDescription = if (uiState.sortOption.direction == PhotoSortDirection.Ascending) {
+                                "升序"
+                            } else {
+                                "降序"
+                            }
+                        )
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -96,7 +153,7 @@ fun AlbumPhotosScreen(
                                 .fillMaxWidth()
                                 .aspectRatio(1f)
                                 .background(MaterialTheme.colorScheme.surfaceVariant)
-                                .clickable { onOpenPhoto(index) },
+                                .clickable { onOpenPhoto(index, uiState.sortOption) },
                             contentScale = ContentScale.Crop
                         )
                     }
