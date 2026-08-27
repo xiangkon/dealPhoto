@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -32,6 +33,7 @@ import com.pp.photoprocessor.domain.model.AlbumItem
 @Composable
 fun AlbumsScreen(
     onOpenAlbum: (String) -> Unit,
+    onOpenAiSettings: () -> Unit,
     viewModel: AlbumsViewModel = viewModel()
 ) {
     val context = LocalContext.current
@@ -57,7 +59,12 @@ fun AlbumsScreen(
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,
                     titleContentColor = MaterialTheme.colorScheme.onBackground
-                )
+                ),
+                actions = {
+                    IconButton(onClick = onOpenAiSettings) {
+                        Icon(Icons.Default.Settings, contentDescription = "AI 设置")
+                    }
+                }
             )
         },
         containerColor = MaterialTheme.colorScheme.background

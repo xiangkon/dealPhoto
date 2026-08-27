@@ -15,6 +15,8 @@ import com.pp.photoprocessor.ui.histogram.HistogramScreen
 import com.pp.photoprocessor.ui.colorpicker.ColorPickerScreen
 import com.pp.photoprocessor.ui.imagecolorpicker.ImageColorPickerScreen
 import com.pp.photoprocessor.ui.viewer.PhotoViewerScreen
+import com.pp.photoprocessor.ui.analysiscard.AnalysisCardEditorScreen
+import com.pp.photoprocessor.ui.settings.AiPromptSettingsScreen
 import com.pp.photoprocessor.domain.model.PhotoSortDirection
 import com.pp.photoprocessor.domain.model.PhotoSortField
 import com.pp.photoprocessor.domain.model.PhotoSortOption
@@ -34,6 +36,11 @@ sealed class Screen(val route: String) {
     data object Histogram : Screen("histogram")
     data object ColorPicker : Screen("color_picker")
     data object ImageColorPicker : Screen("image_color_picker")
+    data object AnalysisCard : Screen("analysis_card/{sourceUri}/{displayName}") {
+        fun createRoute(sourceUri: String, displayName: String) =
+            "analysis_card/${Uri.encode(sourceUri)}/${Uri.encode(displayName.ifBlank { "Photo" })}"
+    }
+    data object AiPromptSettings : Screen("ai_prompt_settings")
 }
 
 @Composable
@@ -48,7 +55,8 @@ fun PPNavHost(
             AlbumsScreen(
                 onOpenAlbum = { albumId ->
                     navController.navigate(Screen.AlbumPhotos.createRoute(albumId))
-                }
+                },
+                onOpenAiSettings = { navController.navigate(Screen.AiPromptSettings.route) }
             )
         }
         composable(
@@ -85,14 +93,16 @@ fun PPNavHost(
                 albumId = albumId,
                 startIndex = startIndex,
                 sortOption = PhotoSortOption(sortField, sortDirection),
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = { navController.popBackStack() },
+                onOpenAnalysisCard = { uri, name -> navController.navigate(Screen.AnalysisCard.createRoute(uri, name)) }
             )
         }
         composable(Screen.Home.route) {
             AlbumsScreen(
                 onOpenAlbum = { albumId ->
                     navController.navigate(Screen.AlbumPhotos.createRoute(albumId))
-                }
+                },
+                onOpenAiSettings = { navController.navigate(Screen.AiPromptSettings.route) }
             )
         }
         composable(Screen.Border.route) {
@@ -114,6 +124,22 @@ fun PPNavHost(
             ImageColorPickerScreen(
                 onNavigateBack = { navController.popBackStack() }
             )
+        }
+        composable(
+            route = Screen.AnalysisCard.route,
+            arguments = listOf(
+                navArgument("sourceUri") { type = NavType.StringType },
+                navArgument("displayName") { type = NavType.StringType }
+            )
+        ) { backStackEntry ->
+            AnalysisCardEditorScreen(
+                sourceUri = Uri.decode(backStackEntry.arguments?.getString("sourceUri").orEmpty()),
+                sourceDisplayName = Uri.decode(backStackEntry.arguments?.getString("displayName").orEmpty()),
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+        composable(Screen.AiPromptSettings.route) {
+            AiPromptSettingsScreen(onNavigateBack = { navController.popBackStack() })
         }
     }
 }

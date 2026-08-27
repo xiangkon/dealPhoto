@@ -15,6 +15,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
+import kotlin.math.roundToInt
 
 object ImageUtils {
 
@@ -238,22 +239,60 @@ object ImageUtils {
         val b = IntArray(256)
         val l = IntArray(256) // luminance
 
-        val pixels = IntArray(bitmap.width * bitmap.height)
-        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-
-        for (pixel in pixels) {
-            val red = Color.red(pixel)
-            val green = Color.green(pixel)
-            val blue = Color.blue(pixel)
-            r[red]++
-            g[green]++
-            b[blue]++
-            // Luminance using ITU-R BT.601 formula
-            val lum = (0.299 * red + 0.587 * green + 0.114 * blue).toInt().coerceIn(0, 255)
-            l[lum]++
+        // Reuse one scanline instead of allocating a full-size second copy of the image.
+        // This substantially reduces GC pressure for high-resolution photos.
+        val pixels = IntArray(bitmap.width)
+        for (y in 0 until bitmap.height) {
+            bitmap.getPixels(pixels, 0, bitmap.width, 0, y, bitmap.width, 1)
+            for (pixel in pixels) {
+                val red = Color.red(pixel)
+                val green = Color.green(pixel)
+                val blue = Color.blue(pixel)
+                r[red]++
+                g[green]++
+                b[blue]++
+                // Luminance using ITU-R BT.601 formula
+                val lum = (0.299 * red + 0.587 * green + 0.114 * blue).toInt().coerceIn(0, 255)
+                l[lum]++
+            }
         }
 
         return HistogramData(r, g, b, l)
+    }
+
+    fun createMagnifierBitmap(
+        bitmap: Bitmap,
+        centerX: Int,
+        centerY: Int,
+        previewSize: Int = 132,
+        zoom: Float = 2.5f
+    ): Bitmap {
+        val sourceSize = (previewSize / zoom).roundToInt()
+            .coerceIn(1, minOf(bitmap.width, bitmap.height))
+        val half = sourceSize / 2
+        val desiredLeft = centerX - half
+        val desiredTop = centerY - half
+        val sourceLeft = desiredLeft.coerceAtLeast(0)
+        val sourceTop = desiredTop.coerceAtLeast(0)
+        val sourceRight = (desiredLeft + sourceSize).coerceAtMost(bitmap.width)
+        val sourceBottom = (desiredTop + sourceSize).coerceAtMost(bitmap.height)
+        val previewScale = previewSize.toFloat() / sourceSize
+        val result = Bitmap.createBitmap(previewSize, previewSize, Bitmap.Config.ARGB_8888)
+        Canvas(result).apply {
+            drawColor(Color.BLACK)
+            drawBitmap(
+                bitmap,
+                Rect(sourceLeft, sourceTop, sourceRight, sourceBottom),
+                RectF(
+                    (sourceLeft - desiredLeft) * previewScale,
+                    (sourceTop - desiredTop) * previewScale,
+                    (sourceRight - desiredLeft) * previewScale,
+                    (sourceBottom - desiredTop) * previewScale
+                ),
+                Paint(Paint.ANTI_ALIAS_FLAG).apply { isFilterBitmap = false }
+            )
+        }
+        return result
     }
 
     data class HistogramData(

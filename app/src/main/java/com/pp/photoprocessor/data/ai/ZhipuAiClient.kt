@@ -16,12 +16,13 @@ class ZhipuAiClient(
     suspend fun analyzeImage(
         apiKey: String,
         model: String,
-        image: PreparedAiImage
+        image: PreparedAiImage,
+        analysisPrompt: String = AiPrompts.DEFAULT_ANALYSIS_PROMPT
     ): String = withContext(Dispatchers.IO) {
         val selectedModel = model.ifBlank { AiSettingsStore.DEFAULT_MODEL }
         val supportsVision = selectedModel.contains("v", ignoreCase = true)
         val userPrompt = buildString {
-            append(AiPrompts.ANALYSIS.trim())
+            append(analysisPrompt.trim())
             if (supportsVision) {
                 append("\n\n请结合上传图片本身和 App 在本地提取的图像指标进行分析。图像指标用于辅助判断影调、色调、对比和后期空间，构图、主体和视觉焦点请以图片内容为准。\n\n")
             } else {
@@ -60,10 +61,11 @@ class ZhipuAiClient(
     suspend fun generateSuggestions(
         apiKey: String,
         model: String,
-        analysis: String
+        analysis: String,
+        improvementPrompt: String = AiPrompts.DEFAULT_IMPROVEMENT_PROMPT
     ): String = withContext(Dispatchers.IO) {
         val userPrompt = buildString {
-            append(AiPrompts.SUGGESTIONS.trim())
+            append(improvementPrompt.trim())
             append("\n\n上一步分析内容：\n")
             append(analysis.trim())
         }

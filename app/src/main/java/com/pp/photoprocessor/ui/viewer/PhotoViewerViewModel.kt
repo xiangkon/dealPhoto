@@ -7,7 +7,6 @@ import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.pp.photoprocessor.data.ai.AiImagePreprocessor
-import com.pp.photoprocessor.data.ai.AiSettings
 import com.pp.photoprocessor.data.ai.AiSettingsStore
 import com.pp.photoprocessor.data.ai.ZhipuAiClient
 import com.pp.photoprocessor.data.media.MediaStoreDataSource
@@ -16,6 +15,7 @@ import com.pp.photoprocessor.domain.model.PhotoSortOption
 import com.pp.photoprocessor.util.ColorUtils
 import com.pp.photoprocessor.util.ImageUtils
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -40,7 +40,6 @@ data class PhotoViewerUiState(
     val magnifierBitmap: Bitmap? = null,
     val sampleTouchPoint: Offset? = null,
     val isAiPanelVisible: Boolean = false,
-    val showAiSetupDialog: Boolean = false,
     val isAiConfigured: Boolean = false,
     val aiModel: String = AiSettingsStore.DEFAULT_MODEL,
     val selectedAiTab: AiTab = AiTab.Analysis,
@@ -58,6 +57,7 @@ class PhotoViewerViewModel(application: Application) : AndroidViewModel(applicat
     private var loadedAlbumId: String? = null
     private var loadedSortOption: PhotoSortOption? = null
     private var loadedBitmapPhotoId: Long? = null
+    private var bitmapLoadJob: Job? = null
     private var aiSettings = aiSettingsStore.getSettings()
 
     private val _uiState = MutableStateFlow(PhotoViewerUiState())
@@ -165,9 +165,12 @@ class PhotoViewerViewModel(application: Application) : AndroidViewModel(applicat
         aiSettings = aiSettingsStore.getSettings()
         if (!aiSettings.isConfigured) {
             _uiState.value = _uiState.value.copy(
-                showAiSetupDialog = true,
+                isAiPanelVisible = true,
+                isHistogramVisible = false,
+                isSamplingEnabled = false,
                 isAiConfigured = false,
-                aiModel = aiSettings.model
+                aiModel = aiSettings.model,
+                aiErrorMessage = "请先返回首页，在 AI 设置中填写 API Key、选择模型并允许图片上传。"
             )
             return
         }
@@ -188,44 +191,6 @@ class PhotoViewerViewModel(application: Application) : AndroidViewModel(applicat
         if (_uiState.value.aiAnalysisText.isBlank()) {
             requestAiAnalysis()
         }
-    }
-
-    fun dismissAiSetup() {
-        _uiState.value = _uiState.value.copy(showAiSetupDialog = false)
-    }
-
-    fun saveAiSettings(apiKey: String, allowImageUpload: Boolean, model: String) {
-        val currentSettings = aiSettingsStore.getSettings()
-        val resolvedApiKey = apiKey.ifBlank { currentSettings.apiKey }
-        aiSettings = AiSettings(
-            provider = AiSettingsStore.PROVIDER_ZHIPU,
-            apiKey = resolvedApiKey,
-            model = model.ifBlank { AiSettingsStore.DEFAULT_MODEL },
-            allowImageUpload = allowImageUpload
-        )
-        aiSettingsStore.saveSettings(aiSettings)
-        _uiState.value = _uiState.value.copy(
-            showAiSetupDialog = false,
-            isAiConfigured = aiSettings.isConfigured,
-            isAiPanelVisible = aiSettings.isConfigured,
-            aiModel = aiSettings.model,
-            isHistogramVisible = false,
-            isSamplingEnabled = false,
-            selectedAiTab = AiTab.Analysis,
-            aiErrorMessage = null
-        )
-        if (aiSettings.isConfigured) {
-            requestAiAnalysis()
-        }
-    }
-
-    fun openAiSetup() {
-        aiSettings = aiSettingsStore.getSettings()
-        _uiState.value = _uiState.value.copy(
-            showAiSetupDialog = true,
-            isAiConfigured = aiSettings.isConfigured,
-            aiModel = aiSettings.model
-        )
     }
 
     fun selectAiTab(tab: AiTab) {
@@ -251,7 +216,11 @@ class PhotoViewerViewModel(application: Application) : AndroidViewModel(applicat
         }
         aiSettings = aiSettingsStore.getSettings()
         if (!aiSettings.isConfigured) {
-            _uiState.value = _uiState.value.copy(showAiSetupDialog = true)
+            _uiState.value = _uiState.value.copy(
+                isAiPanelVisible = true,
+                isAiConfigured = false,
+                aiErrorMessage = "请先返回首页完成 AI 设置。"
+            )
             return
         }
 
@@ -268,7 +237,8 @@ class PhotoViewerViewModel(application: Application) : AndroidViewModel(applicat
                 aiClient.analyzeImage(
                     apiKey = aiSettings.apiKey,
                     model = aiSettings.model,
-                    image = preparedImage
+                    image = preparedImage,
+                    analysisPrompt = aiSettingsStore.getAnalysisPrompt()
                 )
             }.onSuccess { analysis ->
                 if (currentPhotoId() != photoId) return@onSuccess
@@ -298,7 +268,11 @@ class PhotoViewerViewModel(application: Application) : AndroidViewModel(applicat
         }
         aiSettings = aiSettingsStore.getSettings()
         if (!aiSettings.isConfigured) {
-            _uiState.value = _uiState.value.copy(showAiSetupDialog = true)
+            _uiState.value = _uiState.value.copy(
+                isAiPanelVisible = true,
+                isAiConfigured = false,
+                aiErrorMessage = "请先返回首页完成 AI 设置。"
+            )
             return
         }
 
@@ -312,7 +286,8 @@ class PhotoViewerViewModel(application: Application) : AndroidViewModel(applicat
                 aiClient.generateSuggestions(
                     apiKey = aiSettings.apiKey,
                     model = aiSettings.model,
-                    analysis = analysis
+                    analysis = analysis,
+                    improvementPrompt = aiSettingsStore.getImprovementPrompt()
                 )
             }.onSuccess { suggestions ->
                 if (currentPhotoId() != photoId) return@onSuccess
@@ -356,31 +331,9 @@ class PhotoViewerViewModel(application: Application) : AndroidViewModel(applicat
         _uiState.value = _uiState.value.copy(
             sampledRgb = ColorUtils.RGBColor(r, g, b),
             sampledLab = ColorUtils.rgbToLab(r, g, b),
-            magnifierBitmap = createMagnifierBitmap(bitmap, bitmapX, bitmapY),
+            magnifierBitmap = ImageUtils.createMagnifierBitmap(bitmap, bitmapX, bitmapY),
             sampleTouchPoint = point
         )
-    }
-
-    private fun createMagnifierBitmap(
-        bitmap: Bitmap,
-        centerX: Int,
-        centerY: Int,
-        previewSize: Int = 132,
-        zoom: Float = 1.2f
-    ): Bitmap {
-        val sampleSize = (previewSize / zoom).toInt().coerceAtLeast(1)
-        val halfSample = sampleSize / 2
-        val sample = Bitmap.createBitmap(sampleSize, sampleSize, Bitmap.Config.ARGB_8888)
-
-        for (dy in 0 until sampleSize) {
-            for (dx in 0 until sampleSize) {
-                val sx = (centerX - halfSample + dx).coerceIn(0, bitmap.width - 1)
-                val sy = (centerY - halfSample + dy).coerceIn(0, bitmap.height - 1)
-                sample.setPixel(dx, dy, ColorUtils.getColorAtPixel(bitmap, sx, sy))
-            }
-        }
-
-        return Bitmap.createScaledBitmap(sample, previewSize, previewSize, false)
     }
 
     private fun loadBitmapForIndex(index: Int) {
@@ -388,8 +341,10 @@ class PhotoViewerViewModel(application: Application) : AndroidViewModel(applicat
         if (loadedBitmapPhotoId == photo.id && _uiState.value.currentBitmap != null) return
         loadedBitmapPhotoId = photo.id
 
-        viewModelScope.launch {
+        bitmapLoadJob?.cancel()
+        bitmapLoadJob = viewModelScope.launch {
             val bitmap = ImageUtils.loadBitmap(getApplication(), photo.uri)
+            if (currentPhotoId() != photo.id) return@launch
             _uiState.value = _uiState.value.copy(
                 currentBitmap = bitmap,
                 histogramData = null

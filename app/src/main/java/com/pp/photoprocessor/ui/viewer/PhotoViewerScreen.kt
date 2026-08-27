@@ -18,11 +18,10 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Colorize
+import androidx.compose.material.icons.filled.FactCheck
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,15 +35,14 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
-import com.pp.photoprocessor.data.ai.AiSettingsStore
 import com.pp.photoprocessor.domain.model.PhotoSortOption
 import com.pp.photoprocessor.ui.colorpicker.ColorWheel
 import com.pp.photoprocessor.ui.components.RgbHistogramCanvas
+import com.pp.photoprocessor.ui.components.SamplingMagnifier
 import kotlin.math.sqrt
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -54,6 +52,7 @@ fun PhotoViewerScreen(
     startIndex: Int,
     sortOption: PhotoSortOption,
     onNavigateBack: () -> Unit,
+    onOpenAnalysisCard: (String, String) -> Unit,
     viewModel: PhotoViewerViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -174,6 +173,11 @@ fun PhotoViewerScreen(
             onToggleHistogram = viewModel::toggleHistogram,
             onToggleSampling = viewModel::toggleSampling,
             onToggleAi = viewModel::toggleAiPanel,
+            onOpenAnalysisCard = {
+                uiState.photos.getOrNull(uiState.currentIndex)?.let { photo ->
+                    onOpenAnalysisCard(photo.uri.toString(), photo.displayName)
+                }
+            },
             modifier = Modifier.align(Alignment.TopCenter)
         )
 
@@ -232,7 +236,6 @@ fun PhotoViewerScreen(
                 onSelectTab = viewModel::selectAiTab,
                 onAnalyze = viewModel::requestAiAnalysis,
                 onSuggest = viewModel::requestAiSuggestions,
-                onOpenSettings = viewModel::openAiSetup,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
@@ -240,14 +243,6 @@ fun PhotoViewerScreen(
             )
         }
 
-        if (uiState.showAiSetupDialog) {
-            AiSetupDialog(
-                initialModel = uiState.aiModel,
-                isConfigured = uiState.isAiConfigured,
-                onDismiss = viewModel::dismissAiSetup,
-                onConfirm = viewModel::saveAiSettings
-            )
-        }
     }
 }
 
@@ -402,6 +397,7 @@ private fun ViewerTopBar(
     onToggleHistogram: () -> Unit,
     onToggleSampling: () -> Unit,
     onToggleAi: () -> Unit,
+    onOpenAnalysisCard: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Row(
@@ -444,6 +440,9 @@ private fun ViewerTopBar(
         ) {
             Icon(Icons.Default.AutoAwesome, contentDescription = "AI 分析", tint = Color.White)
         }
+        IconButton(onClick = onOpenAnalysisCard) {
+            Icon(Icons.Default.FactCheck, contentDescription = "创建或编辑分析卡", tint = Color.White)
+        }
     }
 }
 
@@ -457,7 +456,6 @@ private fun AiAnalysisPanel(
     onSelectTab: (AiTab) -> Unit,
     onAnalyze: () -> Unit,
     onSuggest: () -> Unit,
-    onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val scrollState = rememberScrollState()
@@ -493,9 +491,6 @@ private fun AiAnalysisPanel(
                     enabled = !isLoading
                 ) {
                     Icon(Icons.Default.Refresh, contentDescription = "重新生成", tint = Color.White)
-                }
-                IconButton(onClick = onOpenSettings, enabled = !isLoading) {
-                    Icon(Icons.Default.Settings, contentDescription = "AI 设置", tint = Color.White)
                 }
             }
             HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
@@ -622,148 +617,6 @@ private fun AiTabButton(
 }
 
 @Composable
-private fun AiSetupDialog(
-    initialModel: String,
-    isConfigured: Boolean,
-    onDismiss: () -> Unit,
-    onConfirm: (String, Boolean, String) -> Unit
-) {
-    val modelOptions = remember {
-        listOf(
-            AiModelOption(
-                name = "glm-4.6v-flash",
-                label = "GLM-4.6V-Flash",
-                description = "免费默认，速度快，高峰期可能拥堵"
-            ),
-            AiModelOption(
-                name = "glm-4.6v-flashx",
-                label = "GLM-4.6V-FlashX",
-                description = "Flash 增强版本，适合在速度和效果间折中"
-            ),
-            AiModelOption(
-                name = "glm-4.5v",
-                label = "GLM-4.5V",
-                description = "视觉推理能力更强，适合高质量分析"
-            ),
-            AiModelOption(
-                name = "glm-4.6v",
-                label = "GLM-4.6V",
-                description = "更强的 4.6V 视觉模型，适合高质量图像理解"
-            ),
-            AiModelOption(
-                name = "glm-5v-turbo",
-                label = "GLM-5V-Turbo",
-                description = "新一代多模态模型，需确认当前账号可调用"
-            )
-        )
-    }
-    val normalizedInitialModel = initialModel.ifBlank { AiSettingsStore.DEFAULT_MODEL }
-    var apiKey by rememberSaveable { mutableStateOf("") }
-    var allowUpload by rememberSaveable { mutableStateOf(true) }
-    var selectedModel by rememberSaveable(normalizedInitialModel) { mutableStateOf(normalizedInitialModel) }
-    var customModel by rememberSaveable(normalizedInitialModel) {
-        mutableStateOf(if (modelOptions.any { it.name == normalizedInitialModel }) "" else normalizedInitialModel)
-    }
-    val effectiveModel = customModel.ifBlank { selectedModel }.trim()
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("开启 AI 分析") },
-        text = {
-            Column {
-                Text(
-                    text = "AI 分析会将当前图片上传到模型厂商。请确认你拥有图片使用权限，并同意上传后继续。",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                Spacer(modifier = Modifier.height(14.dp))
-                OutlinedTextField(
-                    value = apiKey,
-                    onValueChange = { apiKey = it },
-                    label = { Text(if (isConfigured) "智谱 API Key（留空则保留当前）" else "智谱 API Key") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(modifier = Modifier.height(14.dp))
-                Text(
-                    text = "图像理解模型",
-                    style = MaterialTheme.typography.titleSmall
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                modelOptions.forEach { option ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        RadioButton(
-                            selected = customModel.isBlank() && selectedModel == option.name,
-                            onClick = {
-                                selectedModel = option.name
-                                customModel = ""
-                            }
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = option.label,
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                            Text(
-                                text = option.description,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-                OutlinedTextField(
-                    value = customModel,
-                    onValueChange = { customModel = it.trim() },
-                    label = { Text("自定义智谱视觉模型名") },
-                    placeholder = { Text("例如 glm-4.6v-flash") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(
-                        checked = allowUpload,
-                        onCheckedChange = { allowUpload = it }
-                    )
-                    Text(
-                        text = "允许上传图片用于 AI 分析",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                }
-                Text(
-                    text = "图片长边大于 1080 像素时会先等比压缩到 1080 像素。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onConfirm(apiKey, allowUpload, effectiveModel) },
-                enabled = (apiKey.isNotBlank() || isConfigured) && allowUpload && effectiveModel.isNotBlank()
-            ) {
-                Text("保存并开启")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("取消")
-            }
-        }
-    )
-}
-
-private data class AiModelOption(
-    val name: String,
-    val label: String,
-    val description: String
-)
-
-@Composable
 private fun SamplingToolPanel(
     sampledLab: com.pp.photoprocessor.util.ColorUtils.LABColor?,
     sampledRgb: com.pp.photoprocessor.util.ColorUtils.RGBColor?,
@@ -810,7 +663,7 @@ private fun SamplingToolPanel(
                     SampleValueRow("b", sampledLab?.let { String.format("%.1f", it.b) } ?: "---")
                 }
             }
-            MagnifierPreview(
+            SamplingMagnifier(
                 magnifierBitmap = magnifierBitmap,
                 modifier = Modifier.size(84.dp)
             )
@@ -835,41 +688,6 @@ private fun SampleValueRow(label: String, value: String) {
             style = MaterialTheme.typography.bodySmall,
             maxLines = 1,
             modifier = Modifier.width(54.dp)
-        )
-    }
-}
-
-@Composable
-private fun MagnifierPreview(
-    magnifierBitmap: android.graphics.Bitmap?,
-    modifier: Modifier = Modifier
-) {
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(6.dp))
-            .border(1.dp, Color.White.copy(alpha = 0.9f), RoundedCornerShape(6.dp))
-            .background(Color.Black),
-        contentAlignment = Alignment.Center
-    ) {
-        magnifierBitmap?.let {
-            Image(
-                bitmap = it.asImageBitmap(),
-                contentDescription = "采样放大预览",
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop
-            )
-        }
-        Box(
-            modifier = Modifier
-                .width(1.dp)
-                .fillMaxHeight()
-                .background(Color.White.copy(alpha = 0.95f))
-        )
-        Box(
-            modifier = Modifier
-                .height(1.dp)
-                .fillMaxWidth()
-                .background(Color.White.copy(alpha = 0.95f))
         )
     }
 }

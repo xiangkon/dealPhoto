@@ -5,7 +5,7 @@ object AiPrompts {
 你是一位专业摄影师和影像后期顾问。请先理解照片的表达意图和视觉价值，再给出专业判断。回答要简洁、具体、克制，不要空泛夸奖。智能分析阶段以发现照片的闪光点、画面气质和有效表达为主；不足和问题主要留到改进建议阶段展开。
 """
 
-    const val ANALYSIS = """
+    const val DEFAULT_ANALYSIS_PROMPT = """
 请从专业摄影师视角赏析这张照片。
 
 输出结构：
@@ -22,7 +22,7 @@ object AiPrompts {
 - 总字数控制在 300 字以内。
 """
 
-    const val SUGGESTIONS = """
+    const val DEFAULT_IMPROVEMENT_PROMPT = """
 请基于上一步分析，指出这张照片可以进一步提升的地方，并给出具体改进建议。
 
 输出结构：
@@ -38,4 +38,7 @@ object AiPrompts {
 - 每条建议尽量控制在 40 字以内。
 - 总字数控制在 250 字以内。
 """
+
+    const val ANALYSIS = DEFAULT_ANALYSIS_PROMPT
+    const val SUGGESTIONS = DEFAULT_IMPROVEMENT_PROMPT
 }
