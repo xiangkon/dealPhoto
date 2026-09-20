@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -69,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pp.photoprocessor.domain.model.ColorSamplePoint
+import com.pp.photoprocessor.domain.model.AnalysisLimits
 import com.pp.photoprocessor.domain.model.TonalSamplePoint
 import com.pp.photoprocessor.ui.components.SamplingMagnifier
 import com.pp.photoprocessor.util.ImageUtils
@@ -167,7 +169,7 @@ private fun StepHeader(title: String, step: Int, hint: String) {
 private fun ColorStep(state: AnalysisCardUiState, viewModel: AnalysisCardViewModel) {
     val bitmap = state.sourceBitmap ?: return
     Column(Modifier.fillMaxSize()) {
-        StepHeader("色彩分析", 1, "点击照片添加最多 5 个取色点；拖动标记可实时更新，点击标记后可删除。")
+        StepHeader("色彩分析", 1, "点击照片添加最多 8 个取色点；拖动标记可实时更新，点击标记后可删除。")
         SampleEditor(
             bitmap = bitmap,
             colorPoints = state.colorPoints,
@@ -188,9 +190,9 @@ private fun CompactColorPanel(state: AnalysisCardUiState, onDelete: () -> Unit) 
     Surface(tonalElevation = 3.dp) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("${state.colorPoints.size} / 5", style = MaterialTheme.typography.labelLarge)
+                Text("${state.colorPoints.size} / ${AnalysisLimits.MAX_COLOR_POINTS}", style = MaterialTheme.typography.labelLarge)
                 Spacer(Modifier.width(10.dp))
-                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     state.colorPoints.forEachIndexed { index, point ->
                         Box(
                             Modifier.size(28.dp).background(Color(point.colorArgb), CircleShape),
@@ -221,8 +223,11 @@ private fun CompactColorPanel(state: AnalysisCardUiState, onDelete: () -> Unit) 
 @Composable
 private fun TonalStep(state: AnalysisCardUiState, viewModel: AnalysisCardViewModel) {
     val bitmap = state.grayscaleBitmap ?: return
+    val zoneCounts = state.histogram?.tonalZones ?: IntArray(11)
+    val zonePixelCount = zoneCounts.sum().coerceAtLeast(1)
+    val dominantZones = ZoneSystemUtils.dominantZones(zoneCounts)
     Column(Modifier.fillMaxSize()) {
-        StepHeader("明度分析", 2, "在完整灰度图上选择关键明暗区域。Zone 为当前数字照片显示明度的曝光级近似。")
+        StepHeader("明度分析", 2, "完整灰度图已按亚当斯曝光区间分析，默认显示画面占比最高的三个 Zone。")
         SampleEditor(
             bitmap = bitmap,
             colorPoints = emptyList(),
@@ -237,6 +242,17 @@ private fun TonalStep(state: AnalysisCardUiState, viewModel: AnalysisCardViewMod
         val selected = state.tonalPoints.firstOrNull { it.id == state.selectedTonalPointId } ?: state.tonalPoints.lastOrNull()
         Surface(tonalElevation = 3.dp) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 5.dp)) {
+                if (dominantZones.isNotEmpty()) {
+                    Text(
+                        dominantZones.joinToString("  ·  ") { zone ->
+                            "Zone ${ZoneSystemUtils.roman(zone)} ${one(zoneCounts[zone] * 100.0 / zonePixelCount)}%"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 3.dp)
+                    )
+                }
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -265,7 +281,7 @@ private fun TonalStep(state: AnalysisCardUiState, viewModel: AnalysisCardViewMod
                     TextButton(onClick = viewModel::clearTonalZones, enabled = state.selectedTonalZones.isNotEmpty()) { Text("清除") }
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("${state.tonalPoints.size} / 5 个明度点", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                    Text("${state.tonalPoints.size} / ${AnalysisLimits.MAX_TONAL_POINTS} 个明度点", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
                     selected?.let { Text("Zone ${ZoneSystemUtils.roman(it.zone)} · Y ${one(it.luminance * 100)}%", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall) }
                     IconButton(onClick = viewModel::removeSelectedTonal, enabled = state.selectedTonalPointId != null, modifier = Modifier.size(32.dp)) {
                         Icon(Icons.Default.Delete, "删除选中明度点", modifier = Modifier.size(18.dp))
@@ -279,7 +295,7 @@ private fun TonalStep(state: AnalysisCardUiState, viewModel: AnalysisCardViewMod
 @Composable
 private fun AnalysisStep(state: AnalysisCardUiState, viewModel: AnalysisCardViewModel) {
     val bitmap = state.sourceBitmap ?: return
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+    Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
         StepHeader("照片分析", 3, "可以完全手写，也可以让 AI 生成可编辑的初稿。", )
         Image(bitmap.asImageBitmap(), "原图小预览", Modifier.fillMaxWidth().height(180.dp), contentScale = ContentScale.Fit)
         Spacer(Modifier.height(12.dp))
@@ -337,9 +353,9 @@ private fun SampleEditor(
     selectedId: String?,
     onTap: (Float, Float) -> Unit,
     onMove: (String, Float, Float) -> Unit,
+    modifier: Modifier = Modifier,
     overlayBitmap: Bitmap? = null,
-    overlayAlpha: Float = 0.45f,
-    modifier: Modifier = Modifier
+    overlayAlpha: Float = 0.45f
 ) {
     val allPoints = colorPoints.map { Triple(it.id, it.xNormalized, it.yNormalized) } + tonalPoints.map { Triple(it.id, it.xNormalized, it.yNormalized) }
     val currentPoints by rememberUpdatedState(allPoints)

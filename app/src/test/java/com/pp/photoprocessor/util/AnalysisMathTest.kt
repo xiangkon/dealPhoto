@@ -38,4 +38,11 @@ class AnalysisMathTest {
         // With 18% middle gray as Zone V, display-white is about Zone VII.
         assertEquals(7, ZoneSystemUtils.zoneForLuminance(1.0))
     }
+
+    @Test
+    fun dominantZonesReturnsStableTopThree() {
+        val counts = intArrayOf(0, 10, 20, 20, 5, 30, 0, 0, 0, 0, 0)
+
+        assertEquals(listOf(5, 2, 3), ZoneSystemUtils.dominantZones(counts))
+    }
 }

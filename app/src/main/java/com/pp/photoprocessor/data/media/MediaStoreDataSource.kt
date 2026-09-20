@@ -13,42 +13,17 @@ import kotlinx.coroutines.withContext
 class MediaStoreDataSource(private val context: Context) {
 
     suspend fun getAlbums(): List<AlbumItem> = withContext(Dispatchers.IO) {
-        val photos = queryPhotos(albumId = null)
-        photos
-            .groupBy { it.albumId }
-            .mapNotNull { (_, albumPhotos) ->
-                val sorted = albumPhotos.sortedByDescending { it.dateTaken }
-                val cover = sorted.firstOrNull() ?: return@mapNotNull null
-                AlbumItem(
-                    id = cover.albumId,
-                    name = cover.albumName.ifBlank { "未知相册" },
-                    coverUri = cover.uri,
-                    photoCount = albumPhotos.size,
-                    latestDateTaken = cover.dateTaken
-                )
-            }
-            .sortedByDescending { it.latestDateTaken }
+        queryAlbums()
     }
 
     suspend fun getPhotos(
         albumId: String,
         sortOption: PhotoSortOption = PhotoSortOption()
     ): List<PhotoItem> = withContext(Dispatchers.IO) {
-        queryPhotos(albumId = albumId).sortedWith(photoComparator(sortOption))
+        queryPhotos(albumId = albumId, sortOption = sortOption)
     }
 
-    private fun photoComparator(sortOption: PhotoSortOption): Comparator<PhotoItem> {
-        val comparator = when (sortOption.field) {
-            PhotoSortField.Time -> compareBy<PhotoItem> { it.dateTaken }
-                .thenBy { it.displayName.lowercase() }
-
-            PhotoSortField.Name -> compareBy<PhotoItem> { it.displayName.lowercase() }
-                .thenBy { it.dateTaken }
-        }
-        return if (sortOption.isAscending) comparator else comparator.reversed()
-    }
-
-    private fun queryPhotos(albumId: String?): List<PhotoItem> {
+    private fun queryPhotos(albumId: String?, sortOption: PhotoSortOption = PhotoSortOption()): List<PhotoItem> {
         val collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
         val projection = arrayOf(
             MediaStore.Images.Media._ID,
@@ -62,7 +37,13 @@ class MediaStoreDataSource(private val context: Context) {
         )
         val selection = albumId?.let { "${MediaStore.Images.Media.BUCKET_ID}=?" }
         val selectionArgs = albumId?.let { arrayOf(it) }
-        val sortOrder = "${MediaStore.Images.Media.DATE_TAKEN} DESC, ${MediaStore.Images.Media.DATE_ADDED} DESC"
+        val direction = if (sortOption.isAscending) "ASC" else "DESC"
+        val sortOrder = when (sortOption.field) {
+            PhotoSortField.Time ->
+                "${MediaStore.Images.Media.DATE_TAKEN} $direction, ${MediaStore.Images.Media.DATE_ADDED} $direction, ${MediaStore.Images.Media._ID} $direction"
+            PhotoSortField.Name ->
+                "${MediaStore.Images.Media.DISPLAY_NAME} COLLATE NOCASE $direction, ${MediaStore.Images.Media.DATE_TAKEN} $direction"
+        }
         val photos = mutableListOf<PhotoItem>()
 
         context.contentResolver.query(
@@ -100,5 +81,69 @@ class MediaStoreDataSource(private val context: Context) {
         }
 
         return photos
+    }
+
+    private fun queryAlbums(): List<AlbumItem> {
+        data class AlbumAccumulator(
+            val id: String,
+            var name: String,
+            var coverId: Long,
+            var photoCount: Int,
+            var latestDateTaken: Long
+        )
+
+        val collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        val projection = arrayOf(
+            MediaStore.Images.Media._ID,
+            MediaStore.Images.Media.BUCKET_ID,
+            MediaStore.Images.Media.BUCKET_DISPLAY_NAME,
+            MediaStore.Images.Media.DATE_TAKEN,
+            MediaStore.Images.Media.DATE_ADDED
+        )
+        val albums = LinkedHashMap<String, AlbumAccumulator>()
+        context.contentResolver.query(
+            collection,
+            projection,
+            null,
+            null,
+            "${MediaStore.Images.Media.DATE_TAKEN} DESC, ${MediaStore.Images.Media.DATE_ADDED} DESC"
+        )?.use { cursor ->
+            val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
+            val bucketIdColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.BUCKET_ID)
+            val bucketNameColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.BUCKET_DISPLAY_NAME)
+            val dateTakenColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_TAKEN)
+            val dateAddedColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_ADDED)
+            while (cursor.moveToNext()) {
+                val bucketId = cursor.getString(bucketIdColumn).orEmpty()
+                val imageId = cursor.getLong(idColumn)
+                val dateTaken = cursor.getLong(dateTakenColumn).takeIf { it > 0 }
+                    ?: cursor.getLong(dateAddedColumn) * 1000L
+                val album = albums[bucketId]
+                if (album == null) {
+                    albums[bucketId] = AlbumAccumulator(
+                        id = bucketId,
+                        name = cursor.getString(bucketNameColumn).orEmpty(),
+                        coverId = imageId,
+                        photoCount = 1,
+                        latestDateTaken = dateTaken
+                    )
+                } else {
+                    album.photoCount++
+                    if (dateTaken > album.latestDateTaken) {
+                        album.latestDateTaken = dateTaken
+                        album.coverId = imageId
+                    }
+                }
+            }
+        }
+        return albums.values.map { album ->
+            AlbumItem(
+                id = album.id,
+                name = album.name.ifBlank { "未知相册" },
+                coverUri = ContentUris.withAppendedId(collection, album.coverId),
+                photoCount = album.photoCount,
+                latestDateTaken = album.latestDateTaken
+            )
+        }.sortedByDescending { it.latestDateTaken }
     }
 }

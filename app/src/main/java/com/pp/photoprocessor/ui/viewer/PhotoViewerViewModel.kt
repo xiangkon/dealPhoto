@@ -343,7 +343,9 @@ class PhotoViewerViewModel(application: Application) : AndroidViewModel(applicat
 
         bitmapLoadJob?.cancel()
         bitmapLoadJob = viewModelScope.launch {
-            val bitmap = ImageUtils.loadBitmap(getApplication(), photo.uri)
+            // A screen/analysis-sized bitmap avoids decoding multi-dozen-megabyte originals
+            // on every swipe. The original URI remains the source for exports.
+            val bitmap = ImageUtils.loadBitmap(getApplication(), photo.uri, maxLongEdge = 2048)
             if (currentPhotoId() != photo.id) return@launch
             _uiState.value = _uiState.value.copy(
                 currentBitmap = bitmap,

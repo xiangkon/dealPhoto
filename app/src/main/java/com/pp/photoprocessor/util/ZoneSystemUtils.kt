@@ -8,6 +8,12 @@ import kotlin.math.ln
 import kotlin.math.roundToInt
 
 object ZoneSystemUtils {
+    fun dominantZones(zoneCounts: IntArray, limit: Int = 3): List<Int> =
+        zoneCounts.indices
+            .filter { zoneCounts[it] > 0 }
+            .sortedWith(compareByDescending<Int> { zoneCounts[it] }.thenBy { it })
+            .take(limit.coerceAtLeast(0))
+
     fun sample(bitmap: Bitmap, xNormalized: Float, yNormalized: Float, id: String = UUID.randomUUID().toString()): TonalSamplePoint {
         val centerX = (xNormalized.coerceIn(0f, 1f) * (bitmap.width - 1)).roundToInt()
         val centerY = (yNormalized.coerceIn(0f, 1f) * (bitmap.height - 1)).roundToInt()

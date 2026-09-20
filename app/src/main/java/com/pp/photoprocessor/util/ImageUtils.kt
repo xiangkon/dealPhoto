@@ -35,12 +35,28 @@ object ImageUtils {
     enum class LogoPosition { LEFT, CENTER, RIGHT }
     enum class ExifPosition { LEFT, CENTER, RIGHT }
 
-    suspend fun loadBitmap(context: Context, uri: Uri): Bitmap? = withContext(Dispatchers.IO) {
+    suspend fun loadBitmap(
+        context: Context,
+        uri: Uri,
+        maxLongEdge: Int? = null
+    ): Bitmap? = withContext(Dispatchers.IO) {
         try {
             val source = ImageDecoder.createSource(context.contentResolver, uri)
-            val decoded = ImageDecoder.decodeBitmap(source) { decoder, _, _ ->
+            val decoded = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                 decoder.isMutableRequired = false
+                maxLongEdge?.takeIf { it > 0 }?.let { requestedEdge ->
+                    val width = info.size.width
+                    val height = info.size.height
+                    val sourceLongEdge = maxOf(width, height)
+                    if (sourceLongEdge > requestedEdge) {
+                        val scale = requestedEdge.toFloat() / sourceLongEdge
+                        decoder.setTargetSize(
+                            (width * scale).roundToInt().coerceAtLeast(1),
+                            (height * scale).roundToInt().coerceAtLeast(1)
+                        )
+                    }
+                }
             }
             if (decoded.config == Bitmap.Config.ARGB_8888) {
                 decoded
@@ -238,6 +254,7 @@ object ImageUtils {
         val g = IntArray(256)
         val b = IntArray(256)
         val l = IntArray(256) // luminance
+        val zones = IntArray(11)
 
         // Reuse one scanline instead of allocating a full-size second copy of the image.
         // This substantially reduces GC pressure for high-resolution photos.
@@ -251,13 +268,19 @@ object ImageUtils {
                 r[red]++
                 g[green]++
                 b[blue]++
-                // Luminance using ITU-R BT.601 formula
-                val lum = (0.299 * red + 0.587 * green + 0.114 * blue).toInt().coerceIn(0, 255)
-                l[lum]++
+                // Conventional display-referred luminance histogram on a 0..255 axis.
+                val displayLuminance = (0.299 * red + 0.587 * green + 0.114 * blue)
+                    .roundToInt()
+                    .coerceIn(0, 255)
+                l[displayLuminance]++
+
+                // Zone statistics use linear sRGB independently from the display histogram.
+                val relativeLuminance = GrayscaleUtils.relativeLuminance(red, green, blue)
+                zones[ZoneSystemUtils.zoneForLuminance(relativeLuminance)]++
             }
         }
 
-        return HistogramData(r, g, b, l)
+        return HistogramData(r, g, b, l, zones)
     }
 
     fun createMagnifierBitmap(
@@ -299,14 +322,16 @@ object ImageUtils {
         val red: IntArray,
         val green: IntArray,
         val blue: IntArray,
-        val luminance: IntArray
+        val luminance: IntArray,
+        val tonalZones: IntArray = IntArray(11)
     ) {
         override fun equals(other: Any?): Boolean {
             if (this === other) return true
             if (javaClass != other?.javaClass) return false
             other as HistogramData
             return red.contentEquals(other.red) && green.contentEquals(other.green) &&
-                   blue.contentEquals(other.blue) && luminance.contentEquals(other.luminance)
+                   blue.contentEquals(other.blue) && luminance.contentEquals(other.luminance) &&
+                   tonalZones.contentEquals(other.tonalZones)
         }
 
         override fun hashCode(): Int {
@@ -314,6 +339,7 @@ object ImageUtils {
             result = 31 * result + green.contentHashCode()
             result = 31 * result + blue.contentHashCode()
             result = 31 * result + luminance.contentHashCode()
+            result = 31 * result + tonalZones.contentHashCode()
             return result
         }
     }

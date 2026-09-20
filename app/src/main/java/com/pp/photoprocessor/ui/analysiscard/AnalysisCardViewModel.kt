@@ -11,6 +11,7 @@ import com.pp.photoprocessor.data.ai.ZhipuAiClient
 import com.pp.photoprocessor.data.analysis.AnalysisCardRepository
 import com.pp.photoprocessor.domain.model.AnalysisCardProject
 import com.pp.photoprocessor.domain.model.AnalysisSource
+import com.pp.photoprocessor.domain.model.AnalysisLimits
 import com.pp.photoprocessor.domain.model.ColorSamplePoint
 import com.pp.photoprocessor.domain.model.TonalSamplePoint
 import com.pp.photoprocessor.util.AnalysisCardRenderer
@@ -77,7 +78,7 @@ class AnalysisCardViewModel(application: Application) : AndroidViewModel(applica
         viewModelScope.launch {
             _uiState.value = AnalysisCardUiState(step = AnalysisCardStep.PREPARING)
             runCatching {
-                val bitmap = ImageUtils.loadBitmap(getApplication(), Uri.parse(uri))
+                val bitmap = ImageUtils.loadBitmap(getApplication(), Uri.parse(uri), maxLongEdge = 2048)
                     ?: error("原始照片已不存在，无法继续编辑此分析卡。")
                 val existing = repository.findBySource(uri)
                 val grayscale = withContext(Dispatchers.Default) { GrayscaleUtils.create(bitmap) }
@@ -90,6 +91,11 @@ class AnalysisCardViewModel(application: Application) : AndroidViewModel(applica
                 createdAt = existing?.createdAt ?: now
                 renderedUri = existing?.renderedImageUri
                 lastAiText = existing?.analysisText?.takeIf { existing.analysisSource == AnalysisSource.AI_ASSISTED }
+                val automaticZones = ZoneSystemUtils.dominantZones(histogram.tonalZones).toSet()
+                val selectedZones = existing?.visibleTonalZones
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.toSet()
+                    ?: automaticZones
                 _uiState.value = AnalysisCardUiState(
                     step = AnalysisCardStep.COLOR,
                     sourceBitmap = bitmap,
@@ -97,13 +103,13 @@ class AnalysisCardViewModel(application: Application) : AndroidViewModel(applica
                     histogram = histogram,
                     colorPoints = existing?.colorPoints.orEmpty(),
                     tonalPoints = existing?.tonalPoints.orEmpty(),
-                    selectedTonalZones = existing?.visibleTonalZones.orEmpty().toSet(),
+                    selectedTonalZones = selectedZones,
                     tonalOverlayAlpha = existing?.tonalOverlayAlpha ?: 0.45f,
                     analysisText = existing?.analysisText.orEmpty(),
                     analysisSource = existing?.analysisSource ?: AnalysisSource.MANUAL,
                     isEditing = existing != null
                 )
-                if (!existing?.visibleTonalZones.isNullOrEmpty()) refreshZoneOverlay()
+                if (selectedZones.isNotEmpty()) refreshZoneOverlay()
             }.onFailure { error -> _uiState.value = _uiState.value.copy(error = error.message ?: "分析卡准备失败") }
         }
     }
@@ -115,7 +121,7 @@ class AnalysisCardViewModel(application: Application) : AndroidViewModel(applica
             ?.takeIf { distanceSquared(it.xNormalized, it.yNormalized, x, y) < 0.0025f }
         if (nearest != null) {
             _uiState.value = state.copy(selectedColorPointId = nearest.id)
-        } else if (state.colorPoints.size < 5) {
+        } else if (state.colorPoints.size < AnalysisLimits.MAX_COLOR_POINTS) {
             val point = ColorScienceUtils.sampleColor(bitmap, x, y)
             _uiState.value = state.copy(colorPoints = state.colorPoints + point, selectedColorPointId = point.id, previewBitmap = null)
         }
@@ -153,7 +159,7 @@ class AnalysisCardViewModel(application: Application) : AndroidViewModel(applica
             ?.takeIf { distanceSquared(it.xNormalized, it.yNormalized, x, y) < 0.0025f }
         if (nearest != null) {
             _uiState.value = state.copy(selectedTonalPointId = nearest.id)
-        } else if (state.tonalPoints.size < 5) {
+        } else if (state.tonalPoints.size < AnalysisLimits.MAX_TONAL_POINTS) {
             val point = ZoneSystemUtils.sample(bitmap, x, y)
             _uiState.value = state.copy(tonalPoints = state.tonalPoints + point, selectedTonalPointId = point.id, previewBitmap = null)
         }

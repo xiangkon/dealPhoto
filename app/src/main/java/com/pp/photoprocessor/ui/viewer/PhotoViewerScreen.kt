@@ -34,6 +34,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -58,6 +59,8 @@ fun PhotoViewerScreen(
     val uiState by viewModel.uiState.collectAsState()
     val pagerState = rememberPagerState(pageCount = { uiState.photos.size.coerceAtLeast(1) })
     var viewerSize by remember { mutableStateOf(IntSize.Zero) }
+    var topBarHeightPx by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
     var isImageZoomed by remember { mutableStateOf(false) }
     var didInitialScroll by remember(albumId, startIndex, sortOption) { mutableStateOf(false) }
 
@@ -107,8 +110,7 @@ fun PhotoViewerScreen(
                         .align(Alignment.TopCenter)
                         .fillMaxWidth()
                         .fillMaxHeight(0.5f)
-                        .statusBarsPadding()
-                        .padding(top = AiModeTopBarClearance)
+                        .padding(top = with(density) { topBarHeightPx.toDp() })
                 } else {
                     Modifier.fillMaxSize()
                 },
@@ -178,7 +180,9 @@ fun PhotoViewerScreen(
                     onOpenAnalysisCard(photo.uri.toString(), photo.displayName)
                 }
             },
-            modifier = Modifier.align(Alignment.TopCenter)
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .onSizeChanged { topBarHeightPx = it.height }
         )
 
         if (uiState.isHistogramVisible) {
@@ -245,8 +249,6 @@ fun PhotoViewerScreen(
 
     }
 }
-
-private val AiModeTopBarClearance = 76.dp
 
 @Composable
 private fun ZoomablePhoto(

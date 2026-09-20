@@ -26,7 +26,8 @@ object AnalysisCardRenderer {
     private const val MARGIN = 72f
     private const val CONTENT_WIDTH = OUTPUT_WIDTH - MARGIN * 2
     private const val SECTION_GAP = 64f
-    private const val COLOR_PALETTE_HEIGHT = 470f
+    private const val COLOR_PALETTE_ROW_HEIGHT = 470f
+    private const val COLOR_COLUMNS = 4
 
     fun render(
         project: AnalysisCardProject,
@@ -36,15 +37,15 @@ object AnalysisCardRenderer {
     ): Bitmap {
         val imageWidth = reportImageWidth(source)
         val imageHeight = imageWidth * source.height / source.width.toFloat()
-        val paletteHeight = if (project.colorPoints.isEmpty()) 0f else COLOR_PALETTE_HEIGHT
+        val paletteHeight = colorPaletteHeight(project.colorPoints.size)
         val tonalLegendHeight = if (project.visibleTonalZones.isEmpty()) 0f else 60f
+        val tonalContentHeight = imageHeight * 2f + 108f + tonalLegendHeight
         val analysisLines = wrapText(project.analysisText.ifBlank { "尚未填写照片分析。" }, bodyPaint(), CONTENT_WIDTH)
         val analysisHeight = 110f + analysisLines.size * 42f
         val totalHeight = (180f +
-            sectionHeight(imageHeight + tonalLegendHeight) +
-            sectionHeight(300f) +
             sectionHeight(imageHeight + paletteHeight) +
-            sectionHeight(imageHeight) +
+            sectionHeight(300f) +
+            sectionHeight(tonalContentHeight) +
             sectionHeight(imageHeight) +
             analysisHeight + SECTION_GAP + 100f).roundToInt()
         val bitmap = Bitmap.createBitmap(OUTPUT_WIDTH, totalHeight, Bitmap.Config.ARGB_8888)
@@ -57,11 +58,10 @@ object AnalysisCardRenderer {
         canvas.drawText(SimpleDateFormat("yyyy.MM.dd", Locale.US).format(Date(project.updatedAt)), OUTPUT_WIDTH - MARGIN, y + 48f, metaPaint().apply { textAlign = Paint.Align.RIGHT })
         y += 132f
 
-        y = drawImageSection(canvas, "ORIGINAL", "原图", source, imageWidth, imageHeight, y)
-        y = drawHistogramSection(canvas, histogram, y)
         y = drawColorSection(canvas, source, project.colorPoints, imageWidth, imageHeight, y)
+        y = drawHistogramSection(canvas, histogram, y)
         y = drawTonalSection(canvas, source, grayscale, project.tonalPoints, project.visibleTonalZones, project.tonalOverlayAlpha, imageWidth, imageHeight, y)
-        y = drawImageSection(canvas, "MONOCHROME", "纯灰度图", grayscale, imageWidth, imageHeight, y)
+        y = drawImageSection(canvas, "ORIGINAL", "原图", source, imageWidth, imageHeight, y)
 
         drawSectionHeader(canvas, "ANALYSIS", "照片分析", y)
         var textY = y + 92f
@@ -129,13 +129,17 @@ object AnalysisCardRenderer {
         }
         if (points.isNotEmpty()) {
             val gap = 16f
-            val cardWidth = minOf(164f, (CONTENT_WIDTH - gap * (points.size - 1)) / points.size)
-            val groupWidth = cardWidth * points.size + gap * (points.size - 1)
-            val groupLeft = (OUTPUT_WIDTH - groupWidth) / 2f
+            val columnCount = minOf(COLOR_COLUMNS, points.size)
+            val cardWidth = minOf(210f, (CONTENT_WIDTH - gap * (columnCount - 1)) / columnCount)
             val wheelBitmap = createColorWheelBitmap(128)
             points.forEachIndexed { index, point ->
-                val x = groupLeft + index * (cardWidth + gap)
-                val cardTop = imageTop + height + 24f
+                val row = index / COLOR_COLUMNS
+                val column = index % COLOR_COLUMNS
+                val itemsInRow = minOf(COLOR_COLUMNS, points.size - row * COLOR_COLUMNS)
+                val rowWidth = cardWidth * itemsInRow + gap * (itemsInRow - 1)
+                val rowLeft = (OUTPUT_WIDTH - rowWidth) / 2f
+                val x = rowLeft + column * (cardWidth + gap)
+                val cardTop = imageTop + height + 24f + row * COLOR_PALETTE_ROW_HEIGHT
                 val wheelSize = minOf(112f, cardWidth - 20f)
                 val wheelLeft = x + (cardWidth - wheelSize) / 2f
                 canvas.drawText("H / S 色轮", x + cardWidth / 2f, cardTop + 17f, colorGroupLabelPaint().apply { textAlign = Paint.Align.CENTER })
@@ -159,7 +163,7 @@ object AnalysisCardRenderer {
             }
             wheelBitmap.recycle()
         }
-        return top + sectionHeight(height + if (points.isEmpty()) 0f else COLOR_PALETTE_HEIGHT)
+        return top + sectionHeight(height + colorPaletteHeight(points.size))
     }
 
     private fun createColorWheelBitmap(size: Int): Bitmap {
@@ -220,14 +224,23 @@ object AnalysisCardRenderer {
     ): Float {
         drawSectionHeader(canvas, "TONAL ANALYSIS", "明度分析", top)
         val left = centeredLeft(width)
-        val imageTop = top + 84f
-        drawBitmapFit(canvas, grayscale, left, imageTop, width, height)
+        val contentTop = top + 84f
+        val subsectionPaint = colorGroupLabelPaint().apply { textSize = 20f }
+
+        canvas.drawText("CLEAN GRAYSCALE · 干净灰度图", left, contentTop + 22f, subsectionPaint)
+        val cleanImageTop = contentTop + 36f
+        drawBitmapFit(canvas, grayscale, left, cleanImageTop, width, height)
+
+        val zoneLabelTop = cleanImageTop + height + 58f
+        canvas.drawText("ZONE OVERLAY · 亚当斯分区", left, zoneLabelTop, subsectionPaint)
+        val zoneImageTop = cleanImageTop + height + 72f
+        drawBitmapFit(canvas, grayscale, left, zoneImageTop, width, height)
         if (visibleZones.isNotEmpty()) {
             ZoneSystemUtils.createZoneOverlay(source, visibleZones.toSet())?.let { overlay ->
                 canvas.drawBitmap(
                     overlay,
                     null,
-                    RectF(left, imageTop, left + width, imageTop + height),
+                    RectF(left, zoneImageTop, left + width, zoneImageTop + height),
                     Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
                         alpha = (overlayAlpha.coerceIn(0.15f, 0.85f) * 255).roundToInt()
                     }
@@ -236,20 +249,20 @@ object AnalysisCardRenderer {
             }
         }
         points.forEach { point ->
-            drawNumberMarker(canvas, left + point.xNormalized * width, imageTop + point.yNormalized * height, ZoneSystemUtils.roman(point.zone), point.luminance < 0.48)
+            drawNumberMarker(canvas, left + point.xNormalized * width, zoneImageTop + point.yNormalized * height, ZoneSystemUtils.roman(point.zone), point.luminance < 0.48)
         }
         if (visibleZones.isNotEmpty()) {
             val itemWidth = minOf(76f, CONTENT_WIDTH / visibleZones.size)
             val legendWidth = itemWidth * visibleZones.size
             var legendX = (OUTPUT_WIDTH - legendWidth) / 2f
-            val legendY = imageTop + height + 24f
+            val legendY = zoneImageTop + height + 24f
             visibleZones.sorted().forEach { zone ->
                 canvas.drawCircle(legendX + 10f, legendY, 9f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ZoneSystemUtils.zoneColor(zone) })
                 canvas.drawText("Z ${ZoneSystemUtils.roman(zone)}", legendX + 24f, legendY + 7f, colorValuePaint())
                 legendX += itemWidth
             }
         }
-        return top + sectionHeight(height + if (visibleZones.isEmpty()) 0f else 60f)
+        return top + sectionHeight(height * 2f + 108f + if (visibleZones.isEmpty()) 0f else 60f)
     }
 
     private fun drawBitmapFit(canvas: Canvas, bitmap: Bitmap, left: Float, top: Float, width: Float, height: Float) {
@@ -281,6 +294,8 @@ object AnalysisCardRenderer {
     }
 
     private fun sectionHeight(contentHeight: Float) = 84f + contentHeight + SECTION_GAP
+    private fun colorPaletteHeight(pointCount: Int): Float =
+        if (pointCount <= 0) 0f else ((pointCount + COLOR_COLUMNS - 1) / COLOR_COLUMNS) * COLOR_PALETTE_ROW_HEIGHT
     private fun centeredLeft(width: Float) = (OUTPUT_WIDTH - width) / 2f
     private fun one(value: Double) = String.format(Locale.US, "%.1f", value)
 
